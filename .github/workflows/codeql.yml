@@ -7,6 +7,8 @@ on:
   schedule:
     # Weekly — Mondays at 05:23 UTC.
     - cron: '23 5 * * 1'
+  # Dispatched by security-audit.yml on its fix branch: a GITHUB_TOKEN PR starts no workflows.
+  workflow_dispatch:
 
 # Least-privilege default: read-only at the top level. The write token
 # (security-events:write, to upload SARIF) is scoped to the analyze job below so

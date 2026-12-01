@@ -5,9 +5,12 @@ name: Security audit
 # for it first. Dependabot alerts can lag the advisory (GHSA-6q48-6c7w-9gw2 had
 # none 40h after review) and version updates wait out the cooldown, so this job
 # bumps every package with a fixed version on its own, pushes the fix to the
-# `security/audit-fix` branch, and keeps one issue open with a 1-click PR link.
-# The PR is opened by a person, so the full pull_request CI runs on it:
-# GITHUB_TOKEN can not open PRs here, and its PRs start no workflows.
+# `security/audit-fix` branch, opens a PR and keeps one tracking issue open.
+# A PR from GITHUB_TOKEN starts no pull_request workflows, so this job dispatches
+# CI and CodeQL on the branch (the check runs attach to the head SHA), merges the
+# PR when it is CLEAN, and dispatches CI on main so the images publish.
+# Needs the repo setting "Allow GitHub Actions to create and approve pull requests".
+# If the checks fail, the PR stays open for a person and this run fails.
 # The issue closes and the branch is deleted when the audit is clean again.
 #
 # Base-image (OS) CVEs are not covered: the daily docker Dependabot block has no
@@ -15,7 +18,7 @@ name: Security audit
 
 on:
   schedule:
-    - cron: '30 4 * * *'  # before the 05:00 docker Dependabot run
+    - cron: '30 4 * * *'  # GitHub starts it hours late; the time does not matter
   workflow_dispatch:
 
 permissions: {}
@@ -29,8 +32,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
-      contents: write  # push the security/audit-fix branch
-      issues: write    # open, update and close the tracking issue
+      contents: write       # push the security/audit-fix branch, merge the PR
+      issues: write         # open, update and close the tracking issue
+      pull-requests: write  # open the fix PR
+      actions: write        # dispatch CI and CodeQL
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -57,6 +63,7 @@ jobs:
           OUT: ${{ runner.temp }}/audit
         run: bash .github/scripts/security-audit.sh
       - name: Push the fix branch
+        id: push
         if: steps.audit.outputs.changed == 'true'
         run: |
           set -euo pipefail
@@ -66,16 +73,35 @@ jobs:
           git switch -c "$BRANCH"
           git commit -q -a -m 'fix(deps): bump packages with fixed advisories' \
             -m "Opened by the daily security-audit workflow; see the tracking issue for the advisories."
-          # Re-push only when the fix differs, so an open PR does not rerun CI every day.
-          if git fetch -q "$remote" "$BRANCH" 2>/dev/null && git diff --quiet FETCH_HEAD HEAD; then
+          # Re-push when the fix differs or main moved (strict protection needs an up-to-date branch).
+          if git fetch -q --depth=2 "$remote" "$BRANCH" 2>/dev/null \
+             && git diff --quiet FETCH_HEAD HEAD && [ "$(git rev-parse FETCH_HEAD^)" = "$GITHUB_SHA" ]; then
             echo "$BRANCH already holds this fix."
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
           else
             git push -q --force "$remote" "HEAD:refs/heads/$BRANCH"
+            echo "pushed=true" >>"$GITHUB_OUTPUT"
           fi
+      - name: Open the fix PR
+        id: pr
+        if: steps.audit.outputs.changed == 'true'
+        env:
+          REPORT: ${{ runner.temp }}/audit/report.md
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            { echo 'Opened by the daily security-audit workflow. It merges itself when CI is green.'; echo; cat "$REPORT"; } >"$RUNNER_TEMP/pr.md"
+            url=$(gh pr create --head "$BRANCH" --base main --label security,dependencies \
+                    --title 'fix(deps): bump packages with fixed advisories' --body-file "$RUNNER_TEMP/pr.md")
+            pr=${url##*/}
+          fi
+          echo "number=$pr" >>"$GITHUB_OUTPUT"
       - name: Open, update or close the tracking issue
         env:
           FINDINGS: ${{ steps.audit.outputs.findings }}
           CHANGED: ${{ steps.audit.outputs.changed }}
+          PR: ${{ steps.pr.outputs.number }}
           REPORT: ${{ runner.temp }}/audit/report.md
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -90,10 +116,10 @@ jobs:
             exit 0
           fi
           {
-            echo 'Every PR fails `deps-audit` / `osv-scan` until these advisories are fixed on main.'
+            echo 'Main has these advisories, so main CI cannot publish images until they are fixed. PR gates fail only on advisories that a PR adds.'
             echo
             if [ "$CHANGED" = 'true' ]; then
-              echo "**Fix ready:** [open the PR from \`$BRANCH\`]($GITHUB_SERVER_URL/$GH_REPO/compare/main...$BRANCH?expand=1) (skip if it is already open). Merge it before the Dependabot PRs."
+              echo "**Fix PR:** #$PR. It merges itself when CI is green; if it stays open, its checks failed."
             else
               echo '**No automatic fix.** See the table below.'
             fi
@@ -107,3 +133,27 @@ jobs:
           else
             gh issue create --title "$TITLE" --label security,dependencies --body-file "$RUNNER_TEMP/body.md"
           fi
+      - name: Check and merge the fix PR
+        if: steps.pr.outputs.number != ''
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+        run: |
+          set -euo pipefail
+          if [ "$PUSHED" = 'true' ]; then
+            gh workflow run ci.yml --ref "$BRANCH"
+            gh workflow run codeql.yml --ref "$BRANCH"
+            sleep 90  # let the dispatched runs register their checks
+          fi
+          gh pr checks "$PR" --watch --interval 60 >/dev/null 2>&1 || true
+          for _ in 1 2 3 4 5; do  # GitHub reports UNKNOWN while it computes the state
+            state=$(gh pr view "$PR" --json mergeStateStatus --jq .mergeStateStatus)
+            [ "$state" != 'UNKNOWN' ] && break
+            sleep 20
+          done
+          if [ "$state" != 'CLEAN' ]; then
+            echo "::error::Fix PR #$PR is $state after its checks; it needs a person."
+            exit 1
+          fi
+          gh pr merge "$PR" --merge --delete-branch
+          gh workflow run ci.yml --ref main

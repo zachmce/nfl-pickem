@@ -151,31 +151,19 @@ jobs:
       - name: Install pip-audit (dev group)
         working-directory: backend
         run: uv sync --group dev
-      # BLOCKING dependency-vuln gate. Audits the FULL locked tree (runtime + dev): we
-      # `uv export` the resolved pin set and feed it to pip-audit, so the EXACT versions in
-      # uv.lock are audited with no re-resolution. Full tree (NO --no-dev) for parity with the
-      # frontend's full-tree `npm audit`. Flag rationale: --no-emit-project keeps this project
-      # itself out of the requirements stream; --no-hashes avoids pip-audit's require-hashes
-      # friction while still auditing the pinned versions. pip-audit exits non-zero on ANY
-      # advisory (PyPA has no severity threshold) — that non-zero IS the gate, matching the
-      # ruff / npm audit / basedpyright posture.
-      #
-      # NOTE: pip-audit 2.10.x does not accept requirements on stdin (`-r -`), so we export to
-      # a temp file and audit that; under the runner's default `bash -eo pipefail`, a failed
-      # export fails the step immediately and pip-audit's exit code is the gate.
-      #
-      # Unfixable / not-applicable advisory ALLOWLIST: append `--ignore-vuln <ID>` to the
-      # pip-audit line below, one per advisory, EACH with a `# rationale:` comment (the ID and
-      # why it is safe — no fix released / not reachable in our usage). As of this commit the
-      # audit is CLEAN, so the allowlist is EMPTY. Escape hatch: if a fix-less advisory ever
-      # wedges CI, add a rationale-commented --ignore-vuln here — do NOT silence the whole
-      # step, and NEVER allowlist a FIXABLE advisory (bump the dependency instead).
+      - name: Check out the PR base (the gate fails only on advisories the PR adds)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: _base
+          persist-credentials: false
+      # BLOCKING. Audits the full uv.lock tree (runtime + dev). pip-audit has no severity
+      # threshold, so any advisory counts. The allowlist and the base comparison are in the script.
       - name: pip-audit (backend dependency vulnerabilities — BLOCKING)
-        working-directory: backend
-        run: |
-          uv export --format requirements-txt --no-emit-project --no-hashes -o "$RUNNER_TEMP/requirements-audit.txt"
-          # Append `--ignore-vuln <ID>  # rationale: ...` per unfixable advisory (empty today — clean).
-          uv run pip-audit -r "$RUNNER_TEMP/requirements-audit.txt"
+        env:
+          BASE_DIR: ${{ github.event_name == 'pull_request' && '_base' || '' }}
+        run: bash .github/scripts/dep-gate.sh pip
       # Advisory-only pilot of uv's native audit (preview in uv 0.11–0.12; local uv is 0.11.12).
       # Non-blocking (`|| true`) — run purely to compare noise/coverage against pip-audit. To be
       # promoted to replace pip-audit once `uv audit` leaves preview (ci-hardening-plan decision 4).
@@ -266,18 +254,18 @@ jobs:
       - name: Vitest (run once, blocking)
         working-directory: frontend
         run: npm test -- --run
-      # npm audit at the high+ threshold — BLOCKING (npm audit exits non-zero on a
-      # high/critical advisory, which fails the job). Full audit (NO --omit=dev): the
-      # frontend is a build-time SPA whose devDependencies (vite, plugins) ARE the
-      # trusted build toolchain, so a build-chain advisory is in-scope. Threshold
-      # rationale: moderate/low npm audit is dominated by transitive dev-only advisories
-      # that are usually unexploitable in a build-only SPA; high+ is the actionable
-      # signal. Placed AFTER the build step so a build/typecheck failure isn't masked by
-      # an audit failure. Escape hatch if a fix-less high advisory ever wedges CI: bump
-      # the level or triage the specific advisory — do NOT silence this step.
+      - name: Check out the PR base (the gate fails only on advisories the PR adds)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: _base
+          persist-credentials: false
+      # BLOCKING at high+ over the full lockfile (devDependencies are the build toolchain).
       - name: npm audit (high+)
-        working-directory: frontend
-        run: npm audit --audit-level=high
+        env:
+          BASE_DIR: ${{ github.event_name == 'pull_request' && '_base' || '' }}
+        run: bash .github/scripts/dep-gate.sh npm
 
   secrets:
     runs-on: ubuntu-26.04
@@ -523,19 +511,30 @@ jobs:
         with:
           sarif_file: osv.sarif
           category: osv-scanner  # distinct from every existing trivy-* / zizmor / gitleaks / semgrep
-      # THE BLOCKING GATE (day one, no burn-in): the scan step ran with continue-on-error, so its
-      # non-zero exit surfaces as steps.osv.outcome == 'failure'. Re-raise it here so any OSV finding
-      # (CVE or MAL-) — or a scanner error — fails ci-complete. The SARIF is already uploaded above.
+      - name: Check out the PR base (the gate fails only on advisories the PR adds)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: _base
+          persist-credentials: false
+      - name: osv-scanner (PR base)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true  # findings exit non-zero; dep-gate.sh fails if no SARIF was written
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --format=sarif
+            --output=_base/osv.sarif
+            -r
+            ./_base/backend
+            ./_base/frontend
+      # THE BLOCKING GATE: any finding (CVE or MAL-) the PR adds, or a scanner error.
       - name: Enforce osv-scanner gate
         if: always()
         env:
-          OSV_OUTCOME: ${{ steps.osv.outcome }}
-        run: |
-          if [ "$OSV_OUTCOME" != "success" ]; then
-            echo "::error::osv-scanner reported findings (CVE or MAL-) or errored — see the osv-scanner step log above and the Security tab (tool: osv-scanner)."
-            exit 1
-          fi
-          echo "osv-scanner: no findings across ./backend and ./frontend."
+          BASE_DIR: ${{ github.event_name == 'pull_request' && '_base' || '' }}
+        run: bash .github/scripts/dep-gate.sh osv
 
   iac-scan:
     # Advisory (report-only) IaC misconfig scan — deliberately NOT in publish.needs, so
