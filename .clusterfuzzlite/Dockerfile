@@ -4,7 +4,7 @@
 # never `pip install .`). Digest-pinned (Scorecard Pinned-Dependencies); the
 # image has no semver tag, so Dependabot (docker ecosystem, /.clusterfuzzlite)
 # refreshes the digest.
-FROM gcr.io/oss-fuzz-base/base-builder-python@sha256:496810e9b6b45ac80906a2af3dba161307fb28ad068d4026fd00a827882a4a32
+FROM gcr.io/oss-fuzz-base/base-builder-python@sha256:14e5e4959046013b03dd824d214812310842f5850604970781c59c7bdcb4082a
 
 # The harnesses (backend/fuzz/*_fuzzer.py) import the pure modules under test
 # (app.services.*) plus the real enums (app.models), so the whole backend tree
