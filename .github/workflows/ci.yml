@@ -79,7 +79,7 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.3.0  # zizmor: ignore[cache-poisoning]
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
       - name: Install Python 3.15
         run: uv python install 3.15
       - name: Verify uv.lock is in sync with pyproject.toml
@@ -111,7 +111,7 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.3.0  # zizmor: ignore[cache-poisoning]
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
       - name: Install Python 3.15
         run: uv python install 3.15
       - name: Install basedpyright (dev group)
@@ -145,7 +145,7 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.3.0  # zizmor: ignore[cache-poisoning]
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
       - name: Install Python 3.15
         run: uv python install 3.15
       - name: Install pip-audit (dev group)
@@ -200,7 +200,7 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.3.0  # zizmor: ignore[cache-poisoning]
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
       - name: Install Python 3.15
         run: uv python install 3.15
       - name: Install backend into a uv venv (project + deps)
@@ -233,7 +233,7 @@ jobs:
       # cache-poisoning suppressed: same rationale as the uv jobs — the npm cache is NOT consumed
       # by the publish job, so a poisoned cache cannot reach a published artifact; low-confidence
       # finding, documented accept.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0  # zizmor: ignore[cache-poisoning]
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0  # zizmor: ignore[cache-poisoning]
         with:
           node-version: '26'
           cache: npm
@@ -293,7 +293,7 @@ jobs:
       - name: Upload gitleaks SARIF
         if: always()
         continue-on-error: true  # never let a SARIF-upload hiccup fail the required secrets gate
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: results.sarif
           category: gitleaks  # distinct from all trivy-* / zizmor categories
@@ -382,7 +382,7 @@ jobs:
           exit-code: '0'  # report-only pass — never fails the job
       - name: Upload Trivy image SARIF
         if: always()  # upload the report even when the gate below fails the job
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-backend.sarif
           category: trivy-image-backend  # distinct per image so results don't overwrite
@@ -435,7 +435,7 @@ jobs:
           exit-code: '0'  # report-only pass — never fails the job
       - name: Upload Trivy image SARIF
         if: always()  # upload the report even when the gate below fails the job
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-frontend.sarif
           category: trivy-image-frontend  # distinct per image so results don't overwrite
@@ -507,7 +507,7 @@ jobs:
       - name: Upload osv-scanner SARIF
         if: always()  # upload the report even when the scan found vulns (mirrors gitleaks/trivy)
         continue-on-error: true  # never let a SARIF-upload hiccup flip the gate result
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: osv.sarif
           category: osv-scanner  # distinct from every existing trivy-* / zizmor / gitleaks / semgrep
@@ -569,7 +569,7 @@ jobs:
           exit-code: '0'  # advisory — never gates
       - name: Upload Trivy config SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-config.sarif
           category: trivy-config
@@ -660,7 +660,7 @@ jobs:
       - name: Upload Semgrep SARIF
         if: always()  # upload the report even if a later step fails the job
         continue-on-error: true  # never let a SARIF-upload hiccup fail the semgrep gate (mirrors gitleaks)
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: semgrep.sarif
           category: semgrep  # distinct from all trivy-* / zizmor / gitleaks categories
@@ -774,7 +774,7 @@ jobs:
           exit-code: '0'  # report-only pass — never fails the job
       - name: Upload Trivy image SARIF
         if: always()  # upload the report even when the gate below fails the job
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-backend.sarif
           category: trivy-image-backend  # same category as the PR-only image-scan job — no conflict (that runs on PR, this on push)
@@ -910,7 +910,7 @@ jobs:
           exit-code: '0'  # report-only pass — never fails the job
       - name: Upload Trivy image SARIF
         if: always()  # upload the report even when the gate below fails the job
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-frontend.sarif
           category: trivy-image-frontend  # same category as the PR-only image-scan job — no conflict (that runs on PR, this on push)
