@@ -86,7 +86,7 @@ jobs:
               fi
               ;;
           esac
-          gh pr merge "$number" --merge
+          gh pr merge "$number" --merge --delete-branch
           echo "merged=$number" >> "$GITHUB_OUTPUT"
         id: merge
       - name: Dispatch CI on main so the images publish

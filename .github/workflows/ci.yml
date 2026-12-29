@@ -582,7 +582,7 @@ jobs:
         with:
           scan-type: config
           scan-ref: .
-          skip-dirs: .clusterfuzzlite
+          skip-dirs: .clusterfuzzlite,.semgrep  # .semgrep/Dockerfile is a version pin, never built
           format: sarif
           output: trivy-config.sarif
           exit-code: '0'  # advisory — never gates
@@ -649,8 +649,8 @@ jobs:
     # Path-gated + wired into ci-complete.needs is what makes this a real merge gate WITHOUT
     # adding a new branch-protection required status check (mirrors the zizmor pattern).
     #
-    # PIN MECHANISM: the official Semgrep container by @sha256 digest (matches the repo's
-    # digest-pinned base images), run via `docker run` so the SARIF-upload ACTION still runs
+    # PIN MECHANISM: the official Semgrep container by @sha256 digest, pinned in .semgrep/Dockerfile
+    # so Dependabot updates it, run via `docker run` so the SARIF-upload ACTION still runs
     # on the node-capable runner. NOT the semgrep-action (that targets the Semgrep AppSec
     # platform / login token). The image runs as root, so semgrep.sarif written into the
     # mounted /src is root-owned but world-readable — upload-sarif (runner user) reads it
@@ -668,12 +668,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # artipacked: semgrep only reads the checked-out tree
+      - name: Read the pinned Semgrep image
+        run: echo "SEMGREP_IMAGE=$(sed -n 's/^FROM //p' .semgrep/Dockerfile)" >>"$GITHUB_ENV"
       # REPORT pass — registry packs + custom rules → SARIF. `|| true` neutralises a
       # findings exit AND a registry-fetch/exit-2 hiccup, so this pass never fails the job.
       - name: Semgrep — SARIF report (registry packs + custom; always non-gating)
         run: |
           docker run --rm -v "$PWD":/src -w /src \
-            semgrep/semgrep@sha256:b68f9b68483955b85042dac7b4533757779625a02dcf91e470da4c2df1b430be \
+            "$SEMGREP_IMAGE" \
             semgrep scan \
               --config p/python --config p/react --config p/typescript \
               --config .semgrep/custom/ \
@@ -691,7 +693,7 @@ jobs:
       - name: Semgrep — offline gate (custom ERROR rules only; blocks)
         run: |
           docker run --rm -v "$PWD":/src -w /src \
-            semgrep/semgrep@sha256:b68f9b68483955b85042dac7b4533757779625a02dcf91e470da4c2df1b430be \
+            "$SEMGREP_IMAGE" \
             semgrep scan \
               --config .semgrep/custom/ \
               --severity ERROR --metrics=off --error
