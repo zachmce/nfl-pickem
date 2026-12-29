@@ -4,7 +4,7 @@
  * Renders as the index route INSIDE AppShell (which is inside RequireAuth), so
  * this is CONTENT ONLY: no shell, header, nav, or auth guard. A logged-in user
  * views and sets/edits their weekly picks for the current week:
- *   - a compact roster tracker (4 base slots + the dedicated mortal lock),
+ *   - a compact roster tracker (4 base slots, mortal lock, misc),
  *   - one card per game showing only that game's ELIGIBLE bet options,
  *   - per-pick autosave with the 3 guardrails (enforced in useMyPicks),
  *   - window/per-game-locked read-only states, and inline 4xx errors.
@@ -77,7 +77,7 @@ const PICK_TYPE_LABEL: Record<PickType, string> = {
 };
 
 /** Order the base slots appear in the roster tracker. MISC is intentionally
- * EXCLUDED — it is not a base bet and is rendered by its own MiscPickCard. */
+ * EXCLUDED — it is not a base bet: it has its own MiscPickCard and roster chip. */
 const BASE_SLOTS: PickType[] = [
   "UNDERDOG_COVER",
   "FAVORITE_COVER",
@@ -274,7 +274,7 @@ export default function MyPicksPage() {
   );
 }
 
-/** Compact at-a-glance summary of the 5 slots (4 base + the mortal lock). */
+/** Compact at-a-glance summary of the 6 slots (4 base, mortal lock, misc). */
 function RosterTracker({
   picks,
   slate,
@@ -290,11 +290,12 @@ function RosterTracker({
     }
     return null;
   })();
+  const miscKey = slotKey("MISC", false);
 
   return (
     <div className="rounded-lg border border-border bg-surface p-4">
       <h2 className="text-sm font-semibold text-fg-muted">Your roster</h2>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {BASE_SLOTS.map((pt) => {
           const key = slotKey(pt, false);
           const onGame = slotGameLabel(picks, slate, key);
@@ -315,6 +316,13 @@ function RosterTracker({
           detail={mortalKey ? slotGameLabel(picks, slate, mortalKey) : null}
           teams={mortalKey ? slotGameTeams(picks, slate, mortalKey) : null}
           accent
+        />
+        {/* Matchup only: the free text can be too long for a chip. */}
+        <SlotChip
+          label={PICK_TYPE_LABEL.MISC}
+          filled={Boolean(picks[miscKey])}
+          detail={slotGameLabel(picks, slate, miscKey)}
+          teams={slotGameTeams(picks, slate, miscKey)}
         />
       </div>
     </div>
