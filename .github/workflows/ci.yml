@@ -1009,3 +1009,20 @@ jobs:
             fi
           done
           echo "All needed jobs passed or were skipped — ci-complete is green."
+
+  notify-failure:
+    # A red main publishes nothing, and nobody noticed for 24 days in December 2026.
+    needs: [ci-complete, publish-backend, publish-frontend]
+    if: ${{ failure() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Alert Discord
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_CI }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          .github/scripts/notify-discord.sh ":x: **nfl-pickem**: CI failed on ${GITHUB_REF_NAME}, so an image may not have been published."
