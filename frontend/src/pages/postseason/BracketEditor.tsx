@@ -50,7 +50,9 @@ export default function BracketEditor({
             ? "Neutral site"
             : home
               ? `at ${city(home)}`
-              : "Pick the round before first"}
+              : g.round === 1
+                ? "Set the seeds first"
+                : "Pick the round before first"}
         </div>
         {[g.away, g.home].map((id, i) => {
           const team = id === null ? undefined : teams.get(id);

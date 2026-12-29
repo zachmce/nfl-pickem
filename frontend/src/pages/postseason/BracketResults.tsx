@@ -5,7 +5,7 @@ import type {
   Round,
   ScoredGame,
 } from "../../lib/postseason";
-import { CONFERENCES, nickname, roundTitle } from "../../lib/postseason";
+import { CONFERENCES, nickname, ROUND_POINTS, roundTitle } from "../../lib/postseason";
 import { formatLocalDateTime } from "../../lib/datetime";
 import { Card, Logo, type TeamMap } from "./shared";
 
@@ -27,6 +27,7 @@ function PickLine({
       : pick.points > 0
         ? ["bg-success-bg text-success-fg", "✓ ", `+${pick.points}`]
         : ["bg-danger-bg text-danger-fg", "✗ ", "0"];
+  const half = pick.value > 0 && pick.value < ROUND_POINTS[pick.round];
   return (
     <div
       className={`flex justify-between gap-2 px-3 py-1.5 text-sm font-semibold ${style}`}
@@ -34,6 +35,7 @@ function PickLine({
       <span>
         {mark}
         {who} picked {name}
+        {half && <span className="font-normal"> (other opponent)</span>}
       </span>
       <span>{points}</span>
     </div>
@@ -121,9 +123,11 @@ export default function BracketResults({
     const loose = mine.filter((p) => !drawn.some((g) => inGame(g, p)));
     return (
       <div key={r} className="space-y-2.5">
-        <h4 className="text-sm font-semibold text-fg">
-          {roundTitle(r, conference)}
-        </h4>
+        {r !== 4 && (
+          <h4 className="text-sm font-semibold text-fg">
+            {roundTitle(r, conference)}
+          </h4>
+        )}
         {drawn.map((g, i) => (
           <GameCard
             key={i}
@@ -135,7 +139,7 @@ export default function BracketResults({
         ))}
         {drawn.length < GAMES[r] && (
           <p className="rounded-lg border border-dashed border-border px-3 py-2.5 text-sm text-fg-muted">
-            {drawn.length ? "Other matchup not set yet" : "Matchups not set yet"}
+            {drawn.length ? "Other matchup not set yet" : "Not set yet"}
           </p>
         )}
         {loose.length > 0 && (
@@ -163,7 +167,7 @@ export default function BracketResults({
           </div>
         </Card>
       ))}
-      <Card title="Super Bowl">
+      <Card title={roundTitle(4, null)}>
         <div className="max-w-xl">{round(4, null)}</div>
       </Card>
     </div>

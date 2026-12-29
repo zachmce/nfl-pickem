@@ -14,6 +14,9 @@ export const CONFERENCES: Conference[] = ["AFC", "NFC"];
 export type Round = 1 | 2 | 3 | 4;
 export const ROUNDS: Round[] = [1, 2, 3, 4];
 
+/** Full points for a correct winner. */
+export const ROUND_POINTS: Record<Round, number> = { 1: 1, 2: 2, 3: 4, 4: 8 };
+
 /** Seven team ids per conference in seed order; null = not picked yet. */
 export type Seeds = Record<Conference, (number | null)[]>;
 /** Winning team ids per round. */
