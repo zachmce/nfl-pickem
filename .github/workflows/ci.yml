@@ -15,7 +15,13 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Only a PR push supersedes its older run. On main a cancelled run could stop halfway through
+  # publishing; there the newest waiting run starts when the current one ends.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The Python that CI tests on. image-smoke.sh fails if the backend image runs another minor.
+  PYTHON_VERSION: '3.15'
 
 jobs:
   # Path-filter detect job. Emits boolean outputs consumed by the job-level `if:`
@@ -28,22 +34,20 @@ jobs:
   # git-diff comparison (pull_request diffs the base, push diffs `before`).
   changes:
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     outputs:
-      # On a v* tag push, paths-filter has no diff base and reports every path
-      # unchanged, which skips lint/test/frontend/image-scan and cascades to skip
-      # `publish` (it `needs` them) — so a release tag would build no images and
-      # release.yml then fails "not found". Force every path true on a tag so the
-      # full pipeline runs and gates the release. PRs/branch pushes are unaffected.
-      # workflow_dispatch has no diff base either, so it is forced the same way.
-      backend: ${{ steps.f.outputs.backend == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
-      frontend: ${{ steps.f.outputs.frontend == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
-      docker: ${{ steps.f.outputs.docker == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
-      ci: ${{ steps.f.outputs.ci == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+      # The filters only save time on PRs. Every other event (push to main, v* tag, dispatch)
+      # publishes both images, so it runs every gate: a docs-only push must not publish code
+      # whose tests were skipped, or failed on the commit before.
+      backend: ${{ steps.f.outputs.backend == 'true' || github.event_name != 'pull_request' }}
+      frontend: ${{ steps.f.outputs.frontend == 'true' || github.event_name != 'pull_request' }}
+      docker: ${{ steps.f.outputs.docker == 'true' || github.event_name != 'pull_request' }}
+      ci: ${{ steps.f.outputs.ci == 'true' || github.event_name != 'pull_request' }}
       # Dedicated filter for the semgrep job. Kept SEPARATE from `ci` on purpose:
       # `ci` forces every gated job to rerun on any workflow edit, but a change to a
       # semgrep RULE (.semgrep/**) must rerun semgrep WITHOUT rerunning lint/test/
-      # frontend/iac. Same tag-forcing as the others so a release runs semgrep too.
-      semgrep: ${{ steps.f.outputs.semgrep == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+      # frontend/iac. Forced outside PRs like the others.
+      semgrep: ${{ steps.f.outputs.semgrep == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +74,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,9 +84,9 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
-      - name: Install Python 3.15
-        run: uv python install 3.15
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2  # zizmor: ignore[cache-poisoning]
+      - name: Install Python
+        run: uv python install "$PYTHON_VERSION"
       - name: Verify uv.lock is in sync with pyproject.toml
         # Fails if the committed lock would change when re-resolved (e.g. a dep
         # moved between [project.dependencies] and [dependency-groups]). Prevents
@@ -102,6 +107,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,9 +117,9 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
-      - name: Install Python 3.15
-        run: uv python install 3.15
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2  # zizmor: ignore[cache-poisoning]
+      - name: Install Python
+        run: uv python install "$PYTHON_VERSION"
       - name: Install basedpyright (dev group)
         working-directory: backend
         run: uv sync --group dev
@@ -136,6 +142,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,9 +152,9 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
-      - name: Install Python 3.15
-        run: uv python install 3.15
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2  # zizmor: ignore[cache-poisoning]
+      - name: Install Python
+        run: uv python install "$PYTHON_VERSION"
       - name: Install pip-audit (dev group)
         working-directory: backend
         run: uv sync --group dev
@@ -175,6 +182,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17-alpine
@@ -200,9 +208,9 @@ jobs:
       # buildx cache), so a poisoned uv cache cannot reach a published artifact; dropping the
       # cache would slow every CI run. Low-confidence finding; documented accept (mirrors the
       # pip-audit --ignore-vuln allowlist posture).
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.3.0  # zizmor: ignore[cache-poisoning]
-      - name: Install Python 3.15
-        run: uv python install 3.15
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2  # zizmor: ignore[cache-poisoning]
+      - name: Install Python
+        run: uv python install "$PYTHON_VERSION"
       - name: Install backend into a uv venv (project + deps)
         # NOT `uv pip install --system` — the runner's /usr interpreter is
         # externally managed (PEP 668), which that rejects. `uv sync` builds an
@@ -226,6 +234,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,7 +242,7 @@ jobs:
       # cache-poisoning suppressed: same rationale as the uv jobs — the npm cache is NOT consumed
       # by the publish job, so a poisoned cache cannot reach a published artifact; low-confidence
       # finding, documented accept.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0  # zizmor: ignore[cache-poisoning]
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0  # zizmor: ignore[cache-poisoning]
         with:
           node-version: '26'
           cache: npm
@@ -269,6 +278,7 @@ jobs:
 
   secrets:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read          # gitleaks reads local git history
       security-events: write  # upload the gitleaks SARIF to code scanning (mirrors the image-scan-* / iac-scan / zizmor jobs)
@@ -303,6 +313,7 @@ jobs:
     # has nothing to compare, so pull_request is the correct/expected trigger.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     # Least-privilege: contents: read ONLY. We deliberately do NOT enable the PR-comment
     # summary (that would require pull-requests: write) — skipping it preserves least
     # privilege, notably for fork PRs that don't receive write tokens.
@@ -347,6 +358,7 @@ jobs:
     needs: [changes]
     if: github.event_name == 'pull_request' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.ci == 'true')
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write  # upload Trivy image SARIF to code scanning (mirrors codeql.yml)
@@ -365,6 +377,8 @@ jobs:
           push: false
           load: true  # load the single-arch image into local docker so Trivy can scan it by ref
           tags: nfl-pickem-backend:ci
+      - name: Start the image
+        run: .github/scripts/image-smoke.sh backend nfl-pickem-backend:ci
       # Two-pass Trivy rationale: pass 1 ALWAYS uploads SARIF for the Security tab
       # (exit-code 0 — never fails); pass 2 is the exit-code gate. Separating reporting
       # from gating keeps the Security tab populated even on a passing run, and Trivy's
@@ -400,6 +414,7 @@ jobs:
     needs: [changes]
     if: github.event_name == 'pull_request' && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.ci == 'true')
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write  # upload Trivy image SARIF to code scanning (mirrors codeql.yml)
@@ -418,6 +433,8 @@ jobs:
           push: false
           load: true  # load the single-arch image into local docker so Trivy can scan it by ref
           tags: nfl-pickem-frontend:ci
+      - name: Start the image
+        run: .github/scripts/image-smoke.sh frontend nfl-pickem-frontend:ci
       # Two-pass Trivy rationale: pass 1 ALWAYS uploads SARIF for the Security tab
       # (exit-code 0 — never fails); pass 2 is the exit-code gate. Separating reporting
       # from gating keeps the Security tab populated even on a passing run, and Trivy's
@@ -483,6 +500,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write  # upload the osv-scanner SARIF to code scanning (mirrors image-scan-* / iac-scan / zizmor)
@@ -544,6 +562,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.docker == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write  # upload Trivy config SARIF to code scanning
@@ -594,6 +613,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write  # upload zizmor SARIF to code scanning (advanced-security step)
@@ -640,6 +660,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.ci == 'true' || needs.changes.outputs.semgrep == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write  # upload the semgrep SARIF to code scanning (mirrors zizmor / trivy / gitleaks)
@@ -675,9 +696,8 @@ jobs:
               --config .semgrep/custom/ \
               --severity ERROR --metrics=off --error
 
-  # publish is split per-image (mirroring the image-scan-backend/-frontend split) so a
-  # path-filtered push that changes only ONE image still publishes THAT image. On a v* tag
-  # the changes job forces both images' filters true, so every release publishes both images.
+  # publish is split per-image (mirroring the image-scan-backend/-frontend split), so a problem
+  # with one image does not hold back the other. Every push to main and every v* tag publishes both.
   #
   # BUILD-ONCE / SCAN / PROMOTE (spike 001): each image is built EXACTLY once into a local OCI
   # layout DIRECTORY (provenance=mode=max + sbom, NO registry push), then a two-pass Trivy scan
@@ -692,23 +712,14 @@ jobs:
   # (PR-only) are NOT gates here.
   publish-backend:
     needs: [lint, typecheck, deps-audit, test, semgrep, osv-scan, secrets]
-    # Never on pull_request: only push to main, a v* tag, or a dispatch on main (see the
-    # workflow_dispatch trigger), and only if no backend quality gate
-    # actually failed. always() is required so a path-skipped sibling job cannot cascade-skip this
-    # one. This job now self-scans the exact artifact it ships (the two-pass Trivy gate below), so
-    # it no longer depends on the external image-scan job.
+    # Never on pull_request. No always() here: the default success() check means a gate that failed,
+    # was cancelled OR was skipped blocks the publish. Nothing is path-skipped outside PRs (see
+    # `changes`). This job also self-scans the exact artifact it ships (the two-pass Trivy gate below).
     if: >-
-      ${{ always()
-      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      github.event_name != 'pull_request'
       && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-      && needs.lint.result != 'failure' && needs.lint.result != 'cancelled'
-      && needs.typecheck.result != 'failure' && needs.typecheck.result != 'cancelled'
-      && needs.deps-audit.result != 'failure' && needs.deps-audit.result != 'cancelled'
-      && needs.test.result != 'failure' && needs.test.result != 'cancelled'
-      && needs.semgrep.result != 'failure' && needs.semgrep.result != 'cancelled'
-      && needs.osv-scan.result != 'failure' && needs.osv-scan.result != 'cancelled'
-      && needs.secrets.result != 'failure' && needs.secrets.result != 'cancelled' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -833,18 +844,13 @@ jobs:
   publish-frontend:
     needs: [frontend, semgrep, osv-scan, secrets]
     # Mirror of publish-backend for the frontend image: build-once into an OCI layout, gate Trivy on
-    # those exact bytes, crane-promote the byte-identical index, cosign-sign the pushed digest. Gates
-    # on frontend/semgrep/osv-scan/secrets now (it self-scans the shipped bytes). always() defeats the
-    # skipped-needs cascade so a backend-only push does not cascade-skip this job.
+    # those exact bytes, crane-promote the byte-identical index, cosign-sign the pushed digest.
+    # Same rule: every needed gate must have succeeded.
     if: >-
-      ${{ always()
-      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      github.event_name != 'pull_request'
       && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-      && needs.frontend.result != 'failure' && needs.frontend.result != 'cancelled'
-      && needs.semgrep.result != 'failure' && needs.semgrep.result != 'cancelled'
-      && needs.osv-scan.result != 'failure' && needs.osv-scan.result != 'cancelled'
-      && needs.secrets.result != 'failure' && needs.secrets.result != 'cancelled' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -989,6 +995,7 @@ jobs:
       - osv-scan
     if: ${{ always() }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     steps:
       - name: Verify no needed job failed or was cancelled
         env:

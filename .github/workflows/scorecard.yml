@@ -26,6 +26,7 @@ jobs:
   analysis:
     name: Scorecard analysis
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write  # upload results.sarif to code scanning (mirrors codeql.yml)
