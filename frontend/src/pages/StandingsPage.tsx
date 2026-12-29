@@ -19,13 +19,17 @@
  *     index+1 (totals [50,31,31,30] -> ranks [1,2,2,4]).
  *   - The current user's row (display_name === useAuth().user?.display_name) is
  *     highlighted with the app's single blue accent. No match -> no highlight.
+ *   - Two tabs: the table (default) and a line chart of the running totals.
  *   - Loading / error / empty (zero rows) each render a clean gray message; none
  *     of them throw.
  */
+import { useState, type KeyboardEvent } from "react";
+
 import { useAuth } from "../auth/useAuth";
 import Avatar from "../components/Avatar";
 import type { SeasonStandingRow } from "../lib/results";
 import { EMPTY_STANDINGS, ERROR_STANDINGS, LOADING_STANDINGS } from "../lib/strings";
+import SeasonChart from "./SeasonChart";
 import { useStandings } from "./useStandings";
 
 /** NFL regular season length — the matrix always shows at least W1..W18. */
@@ -78,7 +82,48 @@ function competitionRanks(rows: SeasonStandingRow[]): number[] {
   return ranks;
 }
 
+const VIEWS = [
+  { id: "table", label: "Table" },
+  { id: "chart", label: "Chart" },
+] as const;
+type View = (typeof VIEWS)[number]["id"];
+
+function ViewTabs({ view, onChange }: { view: View; onChange: (v: View) => void }) {
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = view === "table" ? "chart" : "table"; // two tabs: both arrows go to the other
+    onChange(next);
+    document.getElementById(`standings-tab-${next}`)?.focus();
+  }
+  return (
+    <div role="tablist" aria-label="Standings view" onKeyDown={onKey} className="flex gap-4 border-b border-border">
+      {VIEWS.map(({ id, label }) => (
+        <button
+          key={id}
+          id={`standings-tab-${id}`}
+          type="button"
+          role="tab"
+          aria-selected={view === id}
+          aria-controls="standings-panel"
+          tabIndex={view === id ? 0 : -1}
+          onClick={() => onChange(id)}
+          className={[
+            "-mb-px border-b-2 px-1 py-2 text-sm font-medium",
+            view === id
+              ? "border-accent text-accent"
+              : "border-transparent text-fg-muted hover:text-fg",
+          ].join(" ")}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function StandingsPage() {
+  const [view, setView] = useState<View>("table");
   const { status, season, currentWeek, standings, seasonComplete } =
     useStandings();
   const { user } = useAuth();
@@ -137,79 +182,91 @@ export default function StandingsPage() {
         )}
       </header>
 
-      <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-        <table className="min-w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border text-fg-muted">
-              <th className="px-3 py-2 text-right font-semibold">Rank</th>
-              <th className="px-3 py-2 text-right font-semibold">Total</th>
-              <th className="px-3 py-2 text-left font-semibold">Player</th>
-              {weeks.map((w) => (
-                <th key={w} className="px-3 py-2 text-right font-semibold">
-                  W{w}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {standings.map((row, i) => {
-              const isMe =
-                user?.display_name != null &&
-                row.display_name === user.display_name;
-              return (
-                <tr
-                  key={`${row.display_name}-${i}`}
-                  className={[
-                    "border-b border-border last:border-0",
-                    isMe ? "bg-accent-bg" : "",
-                  ].join(" ")}
-                >
-                  <td className="px-3 py-2 text-right tabular-nums text-fg-muted">
-                    {seasonComplete && rankMedal(ranks[i]) !== "" && (
-                      <span className="mr-1" aria-hidden="true">
-                        {rankMedal(ranks[i])}
-                      </span>
-                    )}
-                    {ranks[i]}
-                  </td>
-                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-fg">
-                    {row.season_total}
-                  </td>
-                  <td className="px-3 py-2 text-left">
-                    <span className="flex items-center gap-2">
-                      <Avatar
-                        discordId={row.discord_id}
-                        avatarHash={row.discord_avatar_hash}
-                        displayName={row.display_name}
-                      />
-                      <span
-                        className={
-                          isMe ? "font-semibold text-accent" : "text-fg"
-                        }
-                      >
-                        {row.display_name}
-                      </span>
-                    </span>
-                  </td>
-                  {weeks.map((w) => {
-                    const future = w > liveThroughWeek;
-                    return (
-                      <td
-                        key={w}
-                        className={[
-                          "px-3 py-2 text-right tabular-nums",
-                          future ? "text-fg-muted" : "text-fg-muted",
-                        ].join(" ")}
-                      >
-                        {future ? "N/A" : (row.weekly_scores[String(w)] ?? 0)}
-                      </td>
-                    );
-                  })}
+      <ViewTabs view={view} onChange={setView} />
+
+      <div role="tabpanel" id="standings-panel" aria-labelledby={`standings-tab-${view}`}>
+        {view === "chart" ? (
+          <SeasonChart
+            standings={standings}
+            throughWeek={liveThroughWeek}
+            myName={user?.display_name ?? null}
+          />
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+            <table className="min-w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-border text-fg-muted">
+                  <th className="px-3 py-2 text-right font-semibold">Rank</th>
+                  <th className="px-3 py-2 text-right font-semibold">Total</th>
+                  <th className="px-3 py-2 text-left font-semibold">Player</th>
+                  {weeks.map((w) => (
+                    <th key={w} className="px-3 py-2 text-right font-semibold">
+                      W{w}
+                    </th>
+                  ))}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {standings.map((row, i) => {
+                  const isMe =
+                    user?.display_name != null &&
+                    row.display_name === user.display_name;
+                  return (
+                    <tr
+                      key={`${row.display_name}-${i}`}
+                      className={[
+                        "border-b border-border last:border-0",
+                        isMe ? "bg-accent-bg" : "",
+                      ].join(" ")}
+                    >
+                      <td className="px-3 py-2 text-right tabular-nums text-fg-muted">
+                        {seasonComplete && rankMedal(ranks[i]) !== "" && (
+                          <span className="mr-1" aria-hidden="true">
+                            {rankMedal(ranks[i])}
+                          </span>
+                        )}
+                        {ranks[i]}
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-fg">
+                        {row.season_total}
+                      </td>
+                      <td className="px-3 py-2 text-left">
+                        <span className="flex items-center gap-2">
+                          <Avatar
+                            discordId={row.discord_id}
+                            avatarHash={row.discord_avatar_hash}
+                            displayName={row.display_name}
+                          />
+                          <span
+                            className={
+                              isMe ? "font-semibold text-accent" : "text-fg"
+                            }
+                          >
+                            {row.display_name}
+                          </span>
+                        </span>
+                      </td>
+                      {weeks.map((w) => {
+                        const future = w > liveThroughWeek;
+                        return (
+                          <td
+                            key={w}
+                            className={[
+                              "px-3 py-2 text-right tabular-nums",
+                              future ? "text-fg-muted" : "text-fg-muted",
+                            ].join(" ")}
+                          >
+                            {future ? "N/A" : (row.weekly_scores[String(w)] ?? 0)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

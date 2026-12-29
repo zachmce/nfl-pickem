@@ -300,7 +300,7 @@ export default function HelpPage() {
         <p className="text-sm text-fg-muted">
           Your weekly score is the sum of your picks that week; the season
           standings rank everyone by total points across all weeks. Ties share a
-          rank.
+          rank. The Chart tab shows how each player's total moved week by week.
         </p>
       </details>
 
