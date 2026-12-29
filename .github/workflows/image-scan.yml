@@ -1,0 +1,56 @@
+name: Published image scan
+
+# Daily scan of the images people pull (`:latest`). ci.yml scans an image once, before it is
+# published, and only for fixable HIGH/CRITICAL; a CVE found later, or a lower or unfixed one,
+# shows up here. Report-only: findings go to Security -> Code scanning. This replaces the scan
+# that release.yml ran per v* tag, whose results went stale between releases.
+on:
+  schedule:
+    - cron: '20 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: image-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write  # upload the SARIF to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy scan (all severities, unfixed included)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/zachmce/nfl-pickem-${{ matrix.image }}:latest
+          format: sarif
+          output: trivy-published.sarif
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: '0'  # findings never fail the job; a scanner error does
+      - name: Upload the SARIF
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-published.sarif
+          category: trivy-published-${{ matrix.image }}
+      # Without an alert, a broken scan would only show as stale results in the Security tab.
+      - name: Alert Discord
+        if: failure()
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_CI }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          .github/scripts/notify-discord.sh ":x: **nfl-pickem**: the daily scan of the published ${IMAGE} image failed."
