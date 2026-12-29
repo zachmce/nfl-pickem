@@ -5,6 +5,77 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-29
+
+Feature release: a line chart of the season standings, a better use of wide screens on
+My Picks, picks on the Calendar, and a Discord bot that can answer open NFL questions
+from live data. It also brings five months of security updates to the versioned images.
+
+### ⚠️ Upgrading (deploy stack)
+
+- **Move off the 1.3.0 images.** They carry many known CVEs, some critical; the fixes
+  only reach a version tag with a new release.
+- **Turn the image healthcheck off for the worker.** The backend image now has a
+  `HEALTHCHECK` that asks the API. The Celery worker uses the same image but serves no
+  HTTP, so without this it shows as unhealthy (it keeps running). The compose files here
+  already have it; add it to your own copy under `worker:`:
+
+  ```yaml
+      healthcheck:
+        disable: true
+  ```
+
+- **No new migration, and no setting you must change.** The new settings are optional
+  and off by default: `LLM_API_VENDOR`, `LLM_API_OPEN_MODEL`, `SEARXNG_URL` and
+  `INJURY_ALERTS_ENABLED` (see `.env.example`).
+
+### Added
+
+- **Standings chart (#446).** A Chart tab beside the table draws each player's running
+  total by week. The table stays the default.
+- **Misc pick in "Your roster" (#443).** The slot shows "empty" until a Misc pick is
+  saved, then its matchup.
+- **Your picks on the Calendar (#301, #323).** Games you picked are highlighted: upcoming,
+  won or lost.
+- **Weekly Misc Grading panel for admins (#319).**
+- **The bot answers open NFL questions.** It looks up rosters, player and team stats,
+  schedules, injuries, news, awards, league history, live games and betting lines instead
+  of relying on the model's memory. It follows a conversation in the channel and knows
+  the web app. Web search through your own SearXNG instance is optional (#234).
+- **OpenAI and Anthropic as LLM vendors**, beside a local server, with an optional second
+  model for open questions.
+- **Injury alerts** for this week's games, off by default.
+- **Bot answer records for admins:** per-answer telemetry and a channel transcript with
+  JSONL export.
+- **Healthchecks** in the backend, frontend and frontend dev images.
+
+### Changed
+
+- **My Picks shows two or three games per row on larger screens (#441).**
+- **The backend runs on Python 3.15.**
+- **The frontend moved to react-router 8**, and nginx now compresses responses.
+
+### Fixed
+
+- Dropdowns are readable in dark mode (#321).
+- ESPN requests no longer send a custom User-Agent. ESPN blocks it now, so 1.3.0 cannot
+  load games or scores.
+- Many bot answers: player names that resolve to the wrong person, games already underway,
+  weather for neutral-site games, and questions sent to the wrong kind of answer.
+
+### Security
+
+- Updated base images and dependencies, including fixes for CVE-2026-14456 (OpenSSL),
+  CVE-2026-15308, CVE-2026-69244, CVE-2026-114603, PYSEC-2026-3721,
+  GHSA-6q48-6c7w-9gw2, GHSA-68fv-2mgg-jv7q and GHSA-2v37-7h3g-55p8.
+
+### Build
+
+- Images are published only after every check passes, and each one is started and must
+  report healthy in PR CI.
+- A daily audit opens and merges a fix PR for new dependency advisories, and a daily scan
+  checks the published images.
+
 ## [1.3.0] - 2026-07-16
 
 Feature release — the Discord bot learns to reason about the slate. A deterministic
