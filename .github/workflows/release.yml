@@ -21,6 +21,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: write  # create the GitHub Release + upload assets
       id-token: write  # cosign keyless (Fulcio/Rekor) — same trust model as ci.yml publish
