@@ -255,7 +255,7 @@ export default function MyPicksPage() {
       {slate.length === 0 ? (
         <p className="text-fg-muted">No games are scheduled for this week.</p>
       ) : (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
           {slate.map((game) => (
             <GameCard
               key={game.game_id}
