@@ -37,6 +37,9 @@ weeks play out.
 - **Weekly results.** Per-week, per-player results — with a pick-leak gate so you
   never see another player's pick on a game that hasn't locked yet (you always see
   your own).
+- **Postseason bracket.** Predict the playoff seeds, then pick every winner through the
+  Super Bowl. The bracket replaces the weekly picks in the playoffs, has its own
+  leaderboard and locks at the first Wild Card kickoff.
 - **Calendar, rules, profile.** A season calendar view, a rules page, and a profile
   page with self-serve password change.
 - **Admin tools.** Player management (deactivate / reactivate / grant-admin /
@@ -139,6 +142,11 @@ Set `IS_DEMO_DATA=true` in `.env` and bring the stack up on an empty DB to seed 
 preordained picks (weeks 1–13), so the standings and weekly screens render real,
 non-empty data while you walk the season — make picks now, watch them lock at the
 shifted kickoffs, and see the beat poller roll results in.
+
+To try a later part of the season, sign in as an admin and use **Jump to** in the demo
+banner (or `docker compose exec backend python -m app.demo.stage field_set`): before
+Week 18, field set, Wild Card weekend, and so on through the Super Bowl. Brackets
+players made survive a jump; everything else is reseeded.
 
 When the flag is ON the API logs a loud demo banner at startup and demo data is
 clearly labeled; when it's OFF (the prod path), the demo seed refuses to run and

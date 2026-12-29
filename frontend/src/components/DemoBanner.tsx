@@ -8,8 +8,9 @@
 import { useEffect, useState } from "react";
 
 import { getConfig } from "../lib/config";
+import DemoStagePicker from "./DemoStagePicker";
 
-export default function DemoBanner() {
+export default function DemoBanner({ stages = false }: { stages?: boolean }) {
   const [isDemo, setIsDemo] = useState(false);
 
   useEffect(() => {
@@ -34,6 +35,7 @@ export default function DemoBanner() {
   return (
     <div className="w-full bg-warning-solid px-4 py-2 text-center text-sm font-bold text-on-warning">
       ⚠️ DEMO MODE — fake time-shifted 2025 season, NOT production data.
+      {stages && <DemoStagePicker />}
     </div>
   );
 }

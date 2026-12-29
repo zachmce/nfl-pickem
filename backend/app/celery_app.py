@@ -31,6 +31,8 @@ REFRESH_GAMES_INTERVAL_SECONDS: float = 60.0
 REFRESH_ODDS_INTERVAL_SECONDS: float = 300.0
 # Issue #248 item 7. Not a PollingJob: it reads ESPN summaries, not the scoreboard port.
 INJURY_WATCH_INTERVAL_SECONDS: float = 900.0
+# Playoff games + standings. Not a PollingJob: those are keyed on regular-season weeks.
+POSTSEASON_INTERVAL_SECONDS: float = 120.0
 
 
 def _beat_schedule_from_registry() -> dict[str, dict[str, object]]:
@@ -66,6 +68,10 @@ celery_app.conf.update(
         "injury-watch-poller": {
             "task": "app.tasks.watch_injuries",
             "schedule": INJURY_WATCH_INTERVAL_SECONDS,
+        },
+        "refresh-postseason-poller": {
+            "task": "app.tasks.refresh_postseason",
+            "schedule": POSTSEASON_INTERVAL_SECONDS,
         },
     },
 )

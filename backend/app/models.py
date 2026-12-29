@@ -394,6 +394,89 @@ class PickEditAudit(SQLModel, table=True):
     )
 
 
+# ---------------------------------------------------------------------------
+# Postseason bracket
+#
+# Separate from Week/Game on purpose: the weekly picks, standings and pollers all
+# read those tables as "the regular season", and playoffs replace the weekly picks.
+# ---------------------------------------------------------------------------
+class PostseasonGame(SQLModel, table=True):
+    """One playoff game. Teams are NULL until the league knows them."""
+
+    __tablename__ = "postseason_game"  # pyright: ignore[reportAssignmentType]
+    __table_args__ = (sa.Index("ix_postseason_game_season", "season"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    season: int = Field(nullable=False)
+    # 1 Wild Card, 2 Divisional, 3 Conference Championships, 4 Super Bowl.
+    round: int = Field(nullable=False)
+    espn_event_id: int = Field(
+        sa_column=sa.Column(sa.Integer, nullable=False, unique=True),
+    )
+    home_team_id: int | None = Field(default=None, foreign_key="team.id")
+    away_team_id: int | None = Field(default=None, foreign_key="team.id")
+    kickoff_at: datetime | None = Field(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    # False while ESPN only knows the day (it then sends midnight Eastern).
+    kickoff_time_known: bool = Field(default=True, nullable=False)
+    status: GameStatus = Field(
+        default=GameStatus.SCHEDULED,
+        sa_column=sa.Column(sa.Enum(GameStatus, name="gamestatus"), nullable=False),
+    )
+    home_score: int | None = Field(default=None, nullable=True)
+    away_score: int | None = Field(default=None, nullable=True)
+
+
+class PostseasonStanding(SQLModel, table=True):
+    """A team's regular-season record and current (finally: official) seed."""
+
+    __tablename__ = "postseason_standing"  # pyright: ignore[reportAssignmentType]
+    __table_args__ = (
+        sa.UniqueConstraint("season", "team_id", name="uq_postseason_standing_season_team"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    season: int = Field(nullable=False)
+    team_id: int = Field(foreign_key="team.id", nullable=False)
+    wins: int = Field(default=0, nullable=False)
+    losses: int = Field(default=0, nullable=False)
+    ties: int = Field(default=0, nullable=False)
+    # Rank inside the conference; 1-7 are the playoff seeds.
+    seed: int = Field(nullable=False)
+    eliminated: bool = Field(default=False, nullable=False)
+    clinched_division: bool = Field(default=False, nullable=False)
+
+
+class PostseasonEntry(SQLModel, table=True):
+    """One player's bracket for a season.
+
+    ``seeds`` is ``{"AFC": [team id | null, x7], "NFC": [...]}``: the player's own
+    prediction, never changed once the real field is known. ``picks`` is
+    ``{"1": [winning team ids], ... "4": [...]}``; matchups are derived from the
+    seeds (``app.services.postseason_bracket``), never stored.
+    """
+
+    __tablename__ = "postseason_entry"  # pyright: ignore[reportAssignmentType]
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "season", name="uq_postseason_entry_user_season"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", ondelete="CASCADE", nullable=False)
+    season: int = Field(nullable=False)
+    seeds: dict[str, list[int | None]] = Field(
+        default_factory=dict, sa_column=sa.Column(sa.JSON, nullable=False)
+    )
+    picks: dict[str, list[int]] = Field(
+        default_factory=dict, sa_column=sa.Column(sa.JSON, nullable=False)
+    )
+    updated_at: datetime = Field(
+        sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False),
+        default_factory=_utcnow,
+    )
+
+
 class HistoricalGame(SQLModel, table=True):
     """A final historical NFL game + its consensus line, for the bot-picks prior.
 

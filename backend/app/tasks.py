@@ -17,6 +17,7 @@ from app.services.notifications import (
     window_opened_event,
 )
 from app.services.notifications_read import get_game_final_context, get_week_recap_context
+from app.services.postseason import refresh_postseason
 from app.services.scheduler import ODDS_JOB, SCORES_JOB
 from app.services.standings import active_season, season_standings, week_results
 
@@ -207,6 +208,15 @@ def refresh_odds_task() -> dict:
             "frozen_weeks": [list(w) for w in result.frozen_weeks],
             "failed_weeks": [list(w) for w in result.failed_weeks],
         }
+
+
+@celery_app.task(name="app.tasks.refresh_postseason")
+def refresh_postseason_task() -> dict:
+    """Beat-driven poller: playoff games and standings for the bracket page."""
+    with task_session() as session:
+        result = refresh_postseason(session, default_scoreboard_source(session))
+        session.commit()
+        return result
 
 
 @celery_app.task(name="app.tasks.ingest_season")

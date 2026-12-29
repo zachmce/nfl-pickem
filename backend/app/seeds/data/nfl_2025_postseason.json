@@ -1,0 +1,238 @@
+{
+ "season": 2025,
+ "seeds": {
+  "AFC": [
+   "DEN",
+   "NE",
+   "JAX",
+   "PIT",
+   "HOU",
+   "BUF",
+   "LAC",
+   "IND",
+   "BAL",
+   "MIA",
+   "CIN",
+   "KC",
+   "CLE",
+   "LV",
+   "NYJ",
+   "TEN"
+  ],
+  "NFC": [
+   "SEA",
+   "CHI",
+   "PHI",
+   "CAR",
+   "LAR",
+   "SF",
+   "GB",
+   "MIN",
+   "DET",
+   "TB",
+   "ATL",
+   "DAL",
+   "NO",
+   "WSH",
+   "NYG",
+   "ARI"
+  ]
+ },
+ "games": [
+  {
+   "espn_event_id": "401772979",
+   "round": 1,
+   "kickoff": "2026-01-10T21:30Z",
+   "home": {
+    "team_id": "29",
+    "abbreviation": "CAR",
+    "score": 31
+   },
+   "away": {
+    "team_id": "14",
+    "abbreviation": "LAR",
+    "score": 34
+   }
+  },
+  {
+   "espn_event_id": "401772981",
+   "round": 1,
+   "kickoff": "2026-01-11T01:00Z",
+   "home": {
+    "team_id": "3",
+    "abbreviation": "CHI",
+    "score": 31
+   },
+   "away": {
+    "team_id": "9",
+    "abbreviation": "GB",
+    "score": 27
+   }
+  },
+  {
+   "espn_event_id": "401772977",
+   "round": 1,
+   "kickoff": "2026-01-11T18:00Z",
+   "home": {
+    "team_id": "30",
+    "abbreviation": "JAX",
+    "score": 24
+   },
+   "away": {
+    "team_id": "2",
+    "abbreviation": "BUF",
+    "score": 27
+   }
+  },
+  {
+   "espn_event_id": "401772980",
+   "round": 1,
+   "kickoff": "2026-01-11T21:30Z",
+   "home": {
+    "team_id": "21",
+    "abbreviation": "PHI",
+    "score": 19
+   },
+   "away": {
+    "team_id": "25",
+    "abbreviation": "SF",
+    "score": 23
+   }
+  },
+  {
+   "espn_event_id": "401772978",
+   "round": 1,
+   "kickoff": "2026-01-12T01:15Z",
+   "home": {
+    "team_id": "17",
+    "abbreviation": "NE",
+    "score": 16
+   },
+   "away": {
+    "team_id": "24",
+    "abbreviation": "LAC",
+    "score": 3
+   }
+  },
+  {
+   "espn_event_id": "401772976",
+   "round": 1,
+   "kickoff": "2026-01-13T01:15Z",
+   "home": {
+    "team_id": "23",
+    "abbreviation": "PIT",
+    "score": 6
+   },
+   "away": {
+    "team_id": "34",
+    "abbreviation": "HOU",
+    "score": 30
+   }
+  },
+  {
+   "espn_event_id": "401772982",
+   "round": 2,
+   "kickoff": "2026-01-17T21:30Z",
+   "home": {
+    "team_id": "7",
+    "abbreviation": "DEN",
+    "score": 33
+   },
+   "away": {
+    "team_id": "2",
+    "abbreviation": "BUF",
+    "score": 30
+   }
+  },
+  {
+   "espn_event_id": "401772984",
+   "round": 2,
+   "kickoff": "2026-01-18T01:00Z",
+   "home": {
+    "team_id": "26",
+    "abbreviation": "SEA",
+    "score": 41
+   },
+   "away": {
+    "team_id": "25",
+    "abbreviation": "SF",
+    "score": 6
+   }
+  },
+  {
+   "espn_event_id": "401772983",
+   "round": 2,
+   "kickoff": "2026-01-18T20:00Z",
+   "home": {
+    "team_id": "17",
+    "abbreviation": "NE",
+    "score": 28
+   },
+   "away": {
+    "team_id": "34",
+    "abbreviation": "HOU",
+    "score": 16
+   }
+  },
+  {
+   "espn_event_id": "401772985",
+   "round": 2,
+   "kickoff": "2026-01-18T23:30Z",
+   "home": {
+    "team_id": "3",
+    "abbreviation": "CHI",
+    "score": 17
+   },
+   "away": {
+    "team_id": "14",
+    "abbreviation": "LAR",
+    "score": 20
+   }
+  },
+  {
+   "espn_event_id": "401772986",
+   "round": 3,
+   "kickoff": "2026-01-25T20:00Z",
+   "home": {
+    "team_id": "7",
+    "abbreviation": "DEN",
+    "score": 7
+   },
+   "away": {
+    "team_id": "17",
+    "abbreviation": "NE",
+    "score": 10
+   }
+  },
+  {
+   "espn_event_id": "401772987",
+   "round": 3,
+   "kickoff": "2026-01-25T23:30Z",
+   "home": {
+    "team_id": "26",
+    "abbreviation": "SEA",
+    "score": 31
+   },
+   "away": {
+    "team_id": "14",
+    "abbreviation": "LAR",
+    "score": 27
+   }
+  },
+  {
+   "espn_event_id": "401772988",
+   "round": 4,
+   "kickoff": "2026-02-08T23:30Z",
+   "home": {
+    "team_id": "17",
+    "abbreviation": "NE",
+    "score": 13
+   },
+   "away": {
+    "team_id": "26",
+    "abbreviation": "SEA",
+    "score": 29
+   }
+  }
+ ]
+}

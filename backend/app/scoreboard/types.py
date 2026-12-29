@@ -90,3 +90,29 @@ class ScoreboardGame:
     home: ScoreboardTeam
     away: ScoreboardTeam
     odds: ScoreboardOdds | None = None
+
+
+@dataclass(frozen=True)
+class PostseasonScoreboardGame:
+    """A playoff game: the normalized game plus its round (1 Wild Card .. 4 Super Bowl).
+
+    A side's ``espn_team_id`` matches no real team until the league knows who plays.
+    ``time_known`` is False while only the day is scheduled.
+    """
+
+    round: int
+    game: ScoreboardGame
+    time_known: bool = True
+
+
+@dataclass(frozen=True)
+class TeamStanding:
+    """One team's regular-season record and its rank (seed) inside the conference."""
+
+    espn_team_id: str
+    wins: int
+    losses: int
+    ties: int
+    seed: int
+    eliminated: bool = False
+    clinched_division: bool = False

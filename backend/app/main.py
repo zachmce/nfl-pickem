@@ -10,7 +10,9 @@ from app.api import (
     calendar,
     config,
     current_week,
+    demo,
     picks,
+    postseason,
     results,
     slate,
 )
@@ -67,8 +69,10 @@ app.include_router(results.router)
 app.include_router(current_week.router)
 app.include_router(slate.router)
 app.include_router(calendar.router)
+app.include_router(postseason.router)
 app.include_router(config.router)
 app.include_router(admin.router)
+app.include_router(demo.router)
 
 
 @app.get("/api/health")

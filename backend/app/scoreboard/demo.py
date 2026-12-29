@@ -39,8 +39,16 @@ from pathlib import Path
 from typing import Any
 
 from app.models import GameStatus
-from app.scoreboard.types import ScoreboardGame, ScoreboardOdds, ScoreboardTeam
+from app.scoreboard.types import (
+    PostseasonScoreboardGame,
+    ScoreboardGame,
+    ScoreboardOdds,
+    ScoreboardTeam,
+    TeamStanding,
+)
 from app.seeds.fixture_2025 import FIXTURE_PATH
+
+POSTSEASON_FIXTURE_PATH = FIXTURE_PATH.with_name("nfl_2025_postseason.json")
 
 # Approximate NFL game length (~3.5h). Re-declared locally (the value mirrors
 # ``pick_window.DEFAULT_GAME_DURATION``) so this module never imports the sibling
@@ -134,6 +142,12 @@ def _team(side: Any, *, score: int | None) -> ScoreboardTeam:
     )
 
 
+def load_postseason_fixture() -> dict:
+    """The packaged 2025 playoffs: ``season``, ``seeds`` (all 16 per conference), ``games``."""
+    with open(POSTSEASON_FIXTURE_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 class Demo2025Source:
     """Demo :class:`~app.scoreboard.port.ScoreboardSource` over the 2025 fixture.
 
@@ -208,3 +222,113 @@ class Demo2025Source:
                 )
             )
         return games
+
+    def _is_final(self, raw: dict, now: datetime) -> bool:
+        kickoff = _parse_kickoff(raw.get("kickoff"))
+        return kickoff is not None and (
+            derive_status(kickoff + self._offset, now, duration=self._duration)[0]
+            is GameStatus.FINAL
+        )
+
+    def fetch_postseason_round(self, season: int, round_: int) -> list[PostseasonScoreboardGame]:
+        """Serve one 2025 playoff round; teams stay unknown until the round before ends."""
+        fixture = load_postseason_fixture()
+        if season != fixture["season"]:
+            return []
+        now = datetime.now(UTC)
+        before = (
+            self._load()["games"]
+            if round_ == 1
+            else [g for g in fixture["games"] if g["round"] == round_ - 1]
+        )
+        teams_known = all(self._is_final(g, now) for g in before)
+        unknown = ScoreboardTeam(espn_team_id=None, abbreviation=None, score=None)
+        games: list[PostseasonScoreboardGame] = []
+        for raw in fixture["games"]:
+            kickoff = _parse_kickoff(raw["kickoff"])
+            if raw["round"] != round_ or kickoff is None:
+                continue
+            kickoff += self._offset
+            status, reveal = derive_status(kickoff, now, duration=self._duration)
+            home, away = (
+                _team(raw[side], score=raw[side]["score"] if reveal else None)
+                if teams_known
+                else unknown
+                for side in ("home", "away")
+            )
+            games.append(
+                PostseasonScoreboardGame(
+                    round_,
+                    ScoreboardGame(
+                        espn_event_id=raw["espn_event_id"],
+                        season=season,
+                        week=round_,
+                        kickoff_at=kickoff,
+                        status=status,
+                        home=home,
+                        away=away,
+                    ),
+                )
+            )
+        return games
+
+    def fetch_standings(self, season: int) -> list[TeamStanding]:
+        """Records from the fixture games that are final now, ranked per conference.
+
+        Before the last game the rank is by win percentage with division leaders
+        first (no NFL tiebreakers); after it, the real 2025 seeds. A team counts as
+        eliminated only when its best possible record cannot reach a playoff spot.
+        """
+        from app.services.postseason_bracket import DIVISIONS
+
+        official = load_postseason_fixture()
+        if season != official["season"]:
+            return []
+        now = datetime.now(UTC)
+        games = self._load()["games"]
+        record: dict[str, list[int]] = {abbr: [0, 0, 0] for abbr in DIVISIONS}
+        ids: dict[str, str] = {}
+        remaining = dict.fromkeys(DIVISIONS, 0)
+        for raw in games:
+            home, away = raw["home"], raw["away"]
+            for side in (home, away):
+                ids[side["abbreviation"]] = str(side["team_id"])
+            if not self._is_final(raw, now):
+                remaining[home["abbreviation"]] += 1
+                remaining[away["abbreviation"]] += 1
+                continue
+            margin = home["score"] - away["score"]
+            for side, diff in ((home, margin), (away, -margin)):
+                record[side["abbreviation"]][0 if diff > 0 else 1 if diff < 0 else 2] += 1
+
+        def points(abbr: str) -> int:
+            return 2 * record[abbr][0] + record[abbr][2]
+
+        def best(abbr: str) -> int:
+            return points(abbr) + 2 * remaining[abbr]
+
+        finished = not any(remaining.values())
+        rows: list[TeamStanding] = []
+        for conference, final_order in official["seeds"].items():
+            division = {a: d for a, (c, d) in DIVISIONS.items() if c == conference}
+            ranked = sorted(division, key=lambda a: (-points(a), a))
+            leaders = {next(a for a in ranked if division[a] == d) for d in set(division.values())}
+            order = final_order if finished else sorted(ranked, key=lambda a: a not in leaders)
+            for seed, abbr in enumerate(order, start=1):
+                rivals = [a for a in division if division[a] == division[abbr] and a != abbr]
+                no_division = any(points(a) > best(abbr) for a in rivals)
+                no_wild_card = sum(points(a) > best(abbr) for a in division) >= 7
+                rows.append(
+                    TeamStanding(
+                        espn_team_id=ids[abbr],
+                        wins=record[abbr][0],
+                        losses=record[abbr][1],
+                        ties=record[abbr][2],
+                        seed=seed,
+                        eliminated=seed > 7 if finished else no_division and no_wild_card,
+                        clinched_division=seed <= 4
+                        if finished
+                        else all(points(abbr) > best(a) for a in rivals),
+                    )
+                )
+        return rows

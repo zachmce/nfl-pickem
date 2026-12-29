@@ -14,7 +14,7 @@ import { WeekProvider } from "./WeekContext";
 export default function AppShell() {
   return (
     <div className="min-h-screen bg-surface">
-      <DemoBanner />
+      <DemoBanner stages />
       <WeekProvider>
         <Header />
         <ContextBar />

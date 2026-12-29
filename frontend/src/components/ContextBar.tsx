@@ -52,7 +52,7 @@ export default function ContextBar() {
   else if (data.season_complete) {
     // Season-over: no "closes" clause (the close date is now in the past and
     // reads nonsensically). Decision #4 of the site-consistency pass.
-    content = `Season complete · ${data.season} final`;
+    content = `Regular season complete · ${data.season} final`;
   } else {
     // Two-state week-level odds indicator, appended after the "closes" clause on
     // the in-progress line ONLY (not season-complete, loading, error, or the

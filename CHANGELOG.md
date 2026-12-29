@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### ⚠️ Upgrading (deploy stack)
+
+- **New migration (0018).** It only adds three empty tables. The worker fills them from
+  ESPN within two minutes of starting.
+
+### Added
+
+- **Postseason bracket.** A Postseason page to predict the playoff seeds and pick every
+  winner through the Super Bowl, with its own leaderboard. It replaces the weekly picks
+  in the playoffs and locks at the first Wild Card kickoff.
+- **Demo stages.** Admins of a demo site can jump the season to any point of the
+  playoffs. Not available outside demo mode.
+
+### Changed
+
+- The status bar says "Regular season complete" after Week 18.
+
 ## [1.4.0] - 2026-12-29
 
 Feature release: a line chart of the season standings, a better use of wide screens on
