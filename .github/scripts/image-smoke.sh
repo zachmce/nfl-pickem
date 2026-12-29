@@ -32,6 +32,20 @@ fetch() {
   return 1
 }
 
+# healthy: the image's own HEALTHCHECK passes; fails after 60 s.
+healthy() {
+  local status
+  for _ in $(seq 60); do
+    status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$app")
+    [ "$status" = healthy ] && return 0
+    [ "$status" = none ] && break
+    sleep 1
+  done
+  echo "::error::$image healthcheck is '$status', not healthy" >&2
+  docker inspect -f '{{if .State.Health}}{{json .State.Health.Log}}{{end}}' "$app" >&2
+  return 1
+}
+
 docker network create "$net" >/dev/null
 case "$kind" in
   backend)
@@ -55,13 +69,15 @@ case "$kind" in
     docker run -d --name "$app" --network "$net" -p 127.0.0.1::8000 "${env[@]}" "$image" >/dev/null
     body=$(fetch /api/health)
     grep -q '"ok"' <<<"$body" || { echo "::error::unexpected /api/health answer: $body"; exit 1; }
+    healthy
     ;;
   frontend)
     # nginx refuses to start if the proxy upstream does not resolve.
     docker run -d --name "$app" --network "$net" --add-host backend:127.0.0.1 -p 127.0.0.1::8080 "$image" >/dev/null
     body=$(fetch /)
     grep -q 'id="root"' <<<"$body" || { echo "::error::/ is not the app's index.html"; exit 1; }
+    healthy
     ;;
   *) echo "unknown kind: $kind" >&2; exit 2 ;;
 esac
-echo "$image starts and answers."
+echo "$image starts, answers and reports healthy."

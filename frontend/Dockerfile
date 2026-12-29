@@ -8,6 +8,9 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
+# Only for its static wget: the distroless runtime has nothing to probe with.
+FROM busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c AS probe
+
 # ---- runtime: cgr.dev/chainguard/nginx:latest — distroless, glibc, nonroot ----
 # Chainguard's distroless nginx: runs as the nonroot nginx user (uid 65532) and
 # listens on 8080 by default, so no root is needed to bind the port (Trivy
@@ -34,17 +37,18 @@ FROM cgr.dev/chainguard/nginx:latest@sha256:e77ba3405712d434af88be59a7a689ecdbe0
 COPY nginx.main.conf /etc/nginx/nginx.conf
 COPY nginx.conf /etc/nginx/conf.d/nginx.default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=probe /bin/wget /usr/bin/wget
 # Restate the nonroot user explicitly even though the base already defaults to it:
 # `trivy config` (iac-scan) reads the Dockerfile TEXT, not the base image metadata,
 # so an absent USER instruction reads as root and re-raises DS-0002. Numeric 65532
 # is valid without a passwd entry and matches the image's nginx user.
 USER 65532
 EXPOSE 8080
+# Asks for a static page, so a backend outage does not mark the frontend unhealthy.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s \
+    CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
 # No CMD/ENTRYPOINT: the base image already starts nginx correctly on its own
 # (ENTRYPOINT ["/usr/sbin/nginx"] + CMD to run with daemon off). Re-adding a
 # positional `nginx` arg would double the entrypoint and crash — the same trap the
 # backend fixed. Unlike the python image we do NOT reset ENTRYPOINT: nginx's default
-# entrypoint is exactly what we want. No container health probe either: distroless
-# ships no shell/wget to probe with, and nothing depends on frontend health in
-# compose (prod/deploy use a plain depends_on: [backend], no service_healthy).
-# Mirrors the backend runtime.
+# entrypoint is exactly what we want.

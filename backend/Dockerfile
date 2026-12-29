@@ -94,11 +94,14 @@ ENTRYPOINT []
 # `trivy config` (the iac-scan job) reads the Dockerfile TEXT, not the base image's
 # metadata, so an absent USER instruction reads as root and re-raises DS-0002 — the
 # exact reason frontend/Dockerfile restates `USER nginx`. Numeric 65532 is valid
-# without a passwd entry and matches the celerybeat chown above. No HEALTHCHECK:
-# the runtime ships no shell/curl; the bot's healthcheck is a compose-level
-# CMD-form probe that execs the venv's python3 directly.
+# without a passwd entry and matches the celerybeat chown above.
 USER 65532
 
 EXPOSE 8000
+
+# Python does the request: the runtime ships no shell or curl. This fits the API only;
+# compose overrides it for the bot and turns it off for the worker, which serves no HTTP.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s \
+    CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -111,6 +111,9 @@ services:
     volumes:
       - ./backend:/app
       - celerybeat:/var/lib/celerybeat
+    # The image's healthcheck asks the API, which this container does not run.
+    healthcheck:
+      disable: true
     depends_on:
       db:
         condition: service_healthy
