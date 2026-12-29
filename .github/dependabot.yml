@@ -86,6 +86,7 @@ updates:
       - "/backend"
       - "/frontend"
       - "/.clusterfuzzlite"
+      - "/.semgrep"  # the Semgrep image that ci.yml runs
     schedule:
       interval: daily
       time: "05:00"
