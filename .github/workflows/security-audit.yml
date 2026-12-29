@@ -6,11 +6,10 @@ name: Security audit
 # none 40h after review) and version updates wait out the cooldown, so this job
 # bumps every package with a fixed version on its own, pushes the fix to the
 # `security/audit-fix` branch, opens a PR and keeps one tracking issue open.
-# A PR from GITHUB_TOKEN starts no pull_request workflows, so this job dispatches
-# CI and CodeQL on the branch (the check runs attach to the head SHA), merges the
-# PR when it is CLEAN, and dispatches CI on main so the images publish.
-# Needs the repo setting "Allow GitHub Actions to create and approve pull requests".
-# If the checks fail, the PR stays open for a person and this run fails.
+# The branch, PR and merge use a GitHub App token (AUDIT_APP_CLIENT_ID, AUDIT_APP_PRIVATE_KEY;
+# Contents and Pull requests, this repo only). With GITHUB_TOKEN, GitHub holds the PR's required
+# checks until a person approves the runs, and the merge starts no CI on main (PR #401).
+# If the checks fail, the PR stays open for a person, this run fails and Discord gets an alert.
 # The issue closes and the branch is deleted when the audit is clean again.
 #
 # Base-image (OS) CVEs are not covered: the daily docker Dependabot block has no
@@ -32,14 +31,16 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
-      contents: write       # push the security/audit-fix branch, merge the PR
-      issues: write         # open, update and close the tracking issue
-      pull-requests: write  # open the fix PR
-      actions: write        # dispatch CI and CodeQL
+      contents: read
+      issues: write        # open, update and close the tracking issue
+      pull-requests: read  # find the fix PR and its checks
+      checks: read         # wait for the required checks
+      statuses: read
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       BRANCH: security/audit-fix
       TITLE: 'Security audit: fixable advisories on main'
     steps:
@@ -62,12 +63,22 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/audit
         run: bash .github/scripts/security-audit.sh
+      # After the audit step, so no dependency tooling runs while the token exists. Minted on every
+      # run: a revoked key then shows up the next day, not at the next advisory.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.AUDIT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUDIT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Push the fix branch
-        id: push
         if: steps.audit.outputs.changed == 'true'
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
+          remote="https://x-access-token:${APP_TOKEN}@github.com/${GH_REPO}.git"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$BRANCH"
@@ -77,15 +88,14 @@ jobs:
           if git fetch -q --depth=2 "$remote" "$BRANCH" 2>/dev/null \
              && git diff --quiet FETCH_HEAD HEAD && [ "$(git rev-parse FETCH_HEAD^)" = "$GITHUB_SHA" ]; then
             echo "$BRANCH already holds this fix."
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
           else
             git push -q --force "$remote" "HEAD:refs/heads/$BRANCH"
-            echo "pushed=true" >>"$GITHUB_OUTPUT"
           fi
       - name: Open the fix PR
         id: pr
         if: steps.audit.outputs.changed == 'true'
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           REPORT: ${{ runner.temp }}/audit/report.md
         run: |
           set -euo pipefail
@@ -103,7 +113,7 @@ jobs:
           CHANGED: ${{ steps.audit.outputs.changed }}
           PR: ${{ steps.pr.outputs.number }}
           REPORT: ${{ runner.temp }}/audit/report.md
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           number=$(gh issue list --state open --label security --json number,title \
@@ -112,7 +122,7 @@ jobs:
             if [ -n "$number" ]; then
               gh issue close "$number" --comment "The audit is clean on main ($GITHUB_SHA). $RUN_URL"
             fi
-            gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH" >/dev/null 2>&1 || true
+            GH_TOKEN=$APP_TOKEN gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH" >/dev/null 2>&1 || true
             exit 0
           fi
           {
@@ -137,23 +147,28 @@ jobs:
         if: steps.pr.outputs.number != ''
         env:
           PR: ${{ steps.pr.outputs.number }}
-          PUSHED: ${{ steps.push.outputs.pushed }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
-          if [ "$PUSHED" = 'true' ]; then
-            gh workflow run ci.yml --ref "$BRANCH"
-            gh workflow run codeql.yml --ref "$BRANCH"
-            sleep 90  # let the dispatched runs register their checks
-          fi
-          gh pr checks "$PR" --watch --interval 60 >/dev/null 2>&1 || true
-          for _ in 1 2 3 4 5; do  # GitHub reports UNKNOWN while it computes the state
-            state=$(gh pr view "$PR" --json mergeStateStatus --jq .mergeStateStatus)
-            [ "$state" != 'UNKNOWN' ] && break
-            sleep 20
+          for _ in $(seq 60); do  # up to 30 minutes
+            state=$(GH_TOKEN=$APP_TOKEN gh pr view "$PR" --json mergeStateStatus --jq .mergeStateStatus)
+            [ "$state" = 'CLEAN' ] && break
+            # No checks are listed for the first seconds, and gh exits non-zero then.
+            failed=$(gh pr checks "$PR" --required --json name,bucket \
+                       --jq '[.[] | select(.bucket == "fail" or .bucket == "cancel") | .name] | join(", ")' 2>/dev/null) || true
+            [ -n "$failed" ] && break
+            sleep 30
           done
           if [ "$state" != 'CLEAN' ]; then
-            echo "::error::Fix PR #$PR is $state after its checks; it needs a person."
+            echo "::error::Fix PR #$PR is $state${failed:+ (failed: $failed)}; it needs a person."
             exit 1
           fi
-          gh pr merge "$PR" --merge --delete-branch
-          gh workflow run ci.yml --ref main
+          # A merge by the App starts CI on main like any push, so the images publish.
+          GH_TOKEN=$APP_TOKEN gh pr merge "$PR" --merge --delete-branch
+      - name: Alert Discord
+        if: failure()
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_CI }}
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          .github/scripts/notify-discord.sh ":x: **nfl-pickem**: the daily security audit failed${PR:+, fix PR #$PR needs a look}."
