@@ -104,6 +104,9 @@ services:
     # Persist beat's schedule across restarts so it doesn't re-fire on restart.
     volumes:
       - celerybeat:/var/lib/celerybeat
+    # The image's healthcheck asks the API, which this container does not run.
+    healthcheck:
+      disable: true
     depends_on:
       db:
         condition: service_healthy
