@@ -109,7 +109,7 @@ DISCORD_GUILD_ID=<guild id>
 
 ```bash
 # Pull the image set (defaults to :latest = current main). Pin a release with
-# IMAGE_TAG, e.g. export IMAGE_TAG=v1.2.0  (or IMAGE_TAG=sha-abc1234).
+# IMAGE_TAG (no leading v), e.g. export IMAGE_TAG=1.4.0  (or IMAGE_TAG=sha-abc1234).
 docker compose -f docker-compose.deploy.yml pull
 
 docker compose -f docker-compose.deploy.yml up -d
