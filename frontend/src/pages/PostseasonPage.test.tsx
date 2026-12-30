@@ -98,6 +98,22 @@ describe("PostseasonPage", () => {
     );
   });
 
+  it("clears a game when the picked team is clicked again", async () => {
+    mocks.getPostseason.mockResolvedValue(state({ my_seeds: SEEDS }));
+    render(<PostseasonPage />);
+    const game = await screen.findByRole("group", { name: "A7 at A2" });
+    const button = within(game).getByRole("button", { name: /A2/ });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("0 of 13 games picked")).toBeTruthy();
+    await waitFor(() => expect(mocks.savePostseason).toHaveBeenCalled(), {
+      timeout: 2000,
+    });
+    expect(mocks.savePostseason.mock.calls.at(-1)?.[0][1]).toEqual([]);
+  });
+
   it("saves a pending change when the page is left", async () => {
     mocks.getPostseason.mockResolvedValue(state({ my_seeds: SEEDS }));
     const { unmount } = render(<PostseasonPage />);

@@ -94,7 +94,8 @@ export default function SeedPicker({
                           (clinched !== undefined && clinched.id !== t.id))
                       }
                       onClick={() => {
-                        if (!selected)
+                        // A division that is already won stays filled in.
+                        if (!selected || !t.clinched_division)
                           onChange(pickDivisionWinner(order, t.id, teams));
                       }}
                     />

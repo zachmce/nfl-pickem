@@ -215,7 +215,11 @@ export function prunePicks(seeds: Seeds, picks: Picks): Picks {
   return kept;
 }
 
-/** Pick `team` to win `g`, dropping later picks that depended on the loser. */
+/**
+ * Pick `team` to win `g`, dropping later picks that depended on the loser. Picking the
+ * current winner again clears the game; later rounds then wait, and come back if the
+ * same team is picked again.
+ */
 export function pickWinner(
   seeds: Seeds,
   picks: Picks,
@@ -223,7 +227,8 @@ export function pickWinner(
   team: number,
 ): Picks {
   const others = picks[g.round].filter((t) => t !== g.home && t !== g.away);
-  return prunePicks(seeds, { ...picks, [g.round]: [...others, team] });
+  const next = g.winner === team ? others : [...others, team];
+  return prunePicks(seeds, { ...picks, [g.round]: next });
 }
 
 // --- Seeds ---------------------------------------------------------------- //
@@ -253,13 +258,21 @@ export function startingSeeds(teams: PostseasonTeam[]): Seeds {
   return { AFC: order("AFC"), NFC: order("NFC") };
 }
 
-/** Make `team` its division's winner; a displaced winner takes its wild card, if any. */
+/**
+ * Make `team` its division's winner; a displaced winner takes its wild card, if any.
+ * Picking the current winner again clears the division.
+ */
 export function pickDivisionWinner(
   order: (number | null)[],
   team: number,
   teams: TeamMap,
 ): (number | null)[] {
   const next = [...order];
+  const current = next.indexOf(team);
+  if (current >= 0 && current < 4) {
+    next[current] = null;
+    return next;
+  }
   const division = teams.get(team)?.division;
   let slot = next.findIndex(
     (t, i) => i < 4 && t !== null && teams.get(t)?.division === division,

@@ -220,6 +220,9 @@ function Editor({
           {picked} of 13 games picked
         </p>
       </div>
+      <p className="text-sm text-fg-muted">
+        Changed your mind? Click a picked team again to clear it.
+      </p>
       <BracketEditor
         seeds={seeds}
         picks={picks}

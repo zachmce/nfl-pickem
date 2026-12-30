@@ -65,7 +65,7 @@ export default function BracketEditor({
               aria-pressed={selected}
               disabled={!ready}
               onClick={() => {
-                if (id !== null && !selected)
+                if (id !== null)
                   onChange(pickWinner(seeds, picks, g, id));
               }}
               className={[

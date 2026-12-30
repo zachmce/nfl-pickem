@@ -81,6 +81,27 @@ describe("prunePicks", () => {
   });
 });
 
+describe("clearing a pick", () => {
+  const afcWildCard = (picks: typeof FULL) =>
+    buildBracket(SEEDS, picks).find((g) => g.home === 2)!;
+
+  it("clears one game, and picking the same team again restores the rest", () => {
+    const cleared = pickWinner(SEEDS, FULL, afcWildCard(FULL), 7);
+    expect(cleared[1]).not.toContain(7);
+    const games = buildBracket(SEEDS, cleared);
+    expect(games.find((g) => g.home === 2)?.winner).toBeNull();
+    // Rounds after it wait (AFC divisional and championship, Super Bowl).
+    expect(games.filter((g) => g.winner !== null)).toHaveLength(8);
+    const again = pickWinner(SEEDS, cleared, afcWildCard(cleared), 7);
+    expect(buildBracket(SEEDS, again)).toEqual(buildBracket(SEEDS, FULL));
+  });
+
+  it("clears the champion only", () => {
+    const final = buildBracket(SEEDS, FULL).at(-1)!;
+    expect(pickWinner(SEEDS, FULL, final, 12)).toEqual({ ...FULL, 4: [] });
+  });
+});
+
 describe("seed editing", () => {
   const team = (id: number, division: string) =>
     [id, { id, division } as PostseasonTeam] as const;
@@ -95,6 +116,12 @@ describe("seed editing", () => {
     expect(pickDivisionWinner([1, null, null, null, null, null, null], 5, teams)).toEqual(
       [1, 5, null, null, null, null, null],
     );
+  });
+
+  it("clears a division when its winner is picked again", () => {
+    expect(pickDivisionWinner([1, 2, 3, 4, 5, null, null], 2, teams)).toEqual([
+      1, null, 3, 4, 5, null, null,
+    ]);
   });
 
   it("adds and removes wild cards in slots 5 to 7 only", () => {
