@@ -47,6 +47,8 @@ export interface AdminUser {
   is_protected: boolean;
   created_at: string;
   pick_count: number;
+  /** Used their one early bracket post to Discord this season. */
+  bracket_shared: boolean;
 }
 
 /** List every user (admin only). Unwraps the `{ users: [...] }` envelope. */
@@ -72,6 +74,13 @@ export function grantAdmin(id: number): Promise<AdminUser> {
 /** Revoke admin from another user; returns the updated target. */
 export function revokeAdmin(id: number): Promise<AdminUser> {
   return api<AdminUser>(`/api/admin/users/${id}/revoke-admin`, { method: "POST" });
+}
+
+/** Let a user post their bracket to Discord once more; returns the updated target. */
+export function resetBracketShare(id: number): Promise<AdminUser> {
+  return api<AdminUser>(`/api/admin/users/${id}/reset-bracket-share`, {
+    method: "POST",
+  });
 }
 
 /** Delete another user (their picks cascade). Backend returns 204 -> void. */

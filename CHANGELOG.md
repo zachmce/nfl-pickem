@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ⚠️ Upgrading (deploy stack)
 
-- **New migrations (0018, 0019).** They only add three empty tables and one column. The
+- **New migrations (0018 to 0020).** They only add three empty tables. The
   worker fills the tables from ESPN within two minutes of starting.
 - **The bot needs the Attach Files permission** in the chat channel for the bracket
   images.
@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bracket images in Discord (#452).** When brackets lock, the bot posts every player's
   bracket to the chat channel, once. If it was offline it posts them when it is back.
   Demo sites post none.
+- **Post your bracket to Discord early.** Before the lock, a player with a complete
+  bracket can have the bot post it once. It locks nothing: the picks can still change.
+  Admins can reset a player's post on the Admin page.
 - **Demo stages.** Admins of a demo site can jump the season to any point of the
   playoffs. Not available outside demo mode.
 

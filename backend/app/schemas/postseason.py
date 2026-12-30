@@ -51,6 +51,8 @@ class PostseasonRead(BaseModel):
     games: list[PostseasonGameRead]
     my_seeds: dict[str, list[int | None]]
     my_picks: dict[str, list[int]]
+    # The player's one post to Discord before the lock.
+    my_share: Literal["available", "queued", "posted"]
 
 
 class PostseasonEntryWrite(BaseModel):

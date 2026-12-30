@@ -314,6 +314,10 @@ export default function HelpPage() {
             pick.
           </li>
           <li>
+            Before the lock you can post a complete bracket to Discord once. It
+            commits you to nothing: you can still change your picks.
+          </li>
+          <li>
             Everything locks at the first Wild Card kickoff. After that you can
             see everyone's bracket.
           </li>

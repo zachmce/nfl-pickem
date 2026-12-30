@@ -872,3 +872,24 @@ async def mark_brackets_posted_async(entry_ids: list[int]) -> None:
             session.commit()
 
     await asyncio.to_thread(_sync)
+
+
+async def get_unposted_shares_async() -> tuple[postseason.BracketCard, ...]:
+    """Async wrapper: the brackets players asked to post before the lock."""
+
+    def _sync() -> tuple[postseason.BracketCard, ...]:
+        with task_session() as session:
+            return postseason.unposted_shares(session)
+
+    return await asyncio.to_thread(_sync)
+
+
+async def mark_bracket_shared_async(entry_id: int) -> None:
+    """Async wrapper: record that Discord accepted a player's early post."""
+
+    def _sync() -> None:
+        with task_session() as session:
+            postseason.mark_bracket_shared(session, entry_id)
+            session.commit()
+
+    await asyncio.to_thread(_sync)

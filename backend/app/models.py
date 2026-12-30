@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy import BigInteger, Column
@@ -477,6 +477,15 @@ class PostseasonEntry(SQLModel, table=True):
     )
     # When Discord accepted this bracket's image; NULL = still to be posted.
     posted_at: datetime | None = Field(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    # The one post a player may ask for before the lock: a copy of the bracket as it was
+    # at the click ({"seeds": ..., "picks": ...}), NULL = not used. ``shared_at`` is set
+    # when Discord accepted it. An admin reset clears both.
+    shared_bracket: dict[str, Any] | None = Field(
+        default=None, sa_column=sa.Column(sa.JSON(none_as_null=True), nullable=True)
+    )
+    shared_at: datetime | None = Field(
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
 

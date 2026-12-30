@@ -48,6 +48,9 @@ export interface PostseasonGame {
   winner_team_id: number | null;
 }
 
+/** The player's one post to Discord before the lock. */
+export type ShareState = "available" | "queued" | "posted";
+
 export interface Postseason {
   season: number;
   locks_at: string | null;
@@ -58,6 +61,7 @@ export interface Postseason {
   games: PostseasonGame[];
   my_seeds: Seeds;
   my_picks: Picks;
+  my_share: ShareState;
 }
 
 /** One game of a player's bracket as scored by the server. */
@@ -109,6 +113,11 @@ export function savePostseason(
     // Lets a save started by leaving the page finish.
     keepalive: true,
   });
+}
+
+/** Post the saved bracket to Discord. Works once, and only for a complete bracket. */
+export function shareBracket(): Promise<void> {
+  return api<void>("/api/postseason/entry/share", { method: "POST" });
 }
 
 export function getLeaderboard(): Promise<Leaderboard> {

@@ -348,6 +348,53 @@ def save_entry(
     return state, entry
 
 
+def share_entry(session: Session, *, user_id: int, now: datetime | None = None) -> PostseasonEntry:
+    """Queue the player's complete bracket for Discord, once (caller commits).
+
+    A copy is queued, so changes made after the click are not what gets posted.
+    """
+    state = load_state(session, now=now)
+    if state is None:
+        raise NotFoundError("No season has been loaded yet", reason="no_season")
+    if state.locked:
+        raise ConflictError("Brackets are locked", reason="bracket_locked")
+    entry = get_entry(session, user_id=user_id, season=state.season)
+    if entry is None or any(g.winner is None for g in entry_bracket(state, entry)):
+        raise ConflictError("Pick all 13 games first", reason="bracket_incomplete")
+    if entry.shared_bracket is not None:
+        raise ConflictError("You already posted your bracket", reason="already_shared")
+    entry.shared_bracket = {
+        "seeds": state.official_seeds or entry.seeds,
+        "picks": dict(entry.picks),
+    }
+    entry.shared_at = None
+    session.add(entry)
+    return entry
+
+
+def reset_share(session: Session, *, user_id: int) -> None:
+    """Let the player post again this season (caller commits)."""
+    season = active_season(session)
+    entry = None if season is None else get_entry(session, user_id=user_id, season=season)
+    if entry is not None:
+        entry.shared_bracket = entry.shared_at = None
+        session.add(entry)
+
+
+def shared_user_ids(session: Session) -> set[int]:
+    """The players who used their post this season."""
+    season = active_season(session)
+    if season is None:
+        return set()
+    return set(
+        session.exec(
+            select(PostseasonEntry.user_id).where(
+                PostseasonEntry.season == season, col(PostseasonEntry.shared_bracket).is_not(None)
+            )
+        ).all()
+    )
+
+
 @dataclass(frozen=True)
 class LeaderboardRow:
     user: User
@@ -379,7 +426,7 @@ def leaderboard(session: Session, state: PostseasonState) -> list[LeaderboardRow
 
 
 # ---------------------------------------------------------------------------
-# Discord: brackets to post after the lock
+# Discord: brackets to post
 # ---------------------------------------------------------------------------
 
 # Lets a save that was accepted just before the lock finish before anything is posted.
@@ -423,6 +470,69 @@ class UnpostedBrackets:
     first: bool
 
 
+def _card(
+    state: PostseasonState,
+    entry: PostseasonEntry,
+    user: User,
+    seeds: dict[str, list[int | None]],
+    games: Sequence[BracketGame],
+) -> BracketCard:
+    def team(team_id: int | None) -> CardTeam | None:
+        if team_id is None:
+            return None
+        order = next(o for o in seeds.values() if team_id in o)
+        found = state.teams[team_id]
+        return CardTeam(found.abbreviation, found.display_name, order.index(team_id) + 1)
+
+    return BracketCard(
+        entry_id=entry.id or 0,
+        season=state.season,
+        display_name=user.display_name,
+        games=tuple(
+            CardGame(g.round, g.conference, team(g.home), team(g.away), team(g.winner))
+            for g in games
+        ),
+    )
+
+
+def unposted_shares(session: Session, *, now: datetime | None = None) -> tuple[BracketCard, ...]:
+    """The brackets players asked to post, as they were at the click.
+
+    Empty after the lock: everyone's final bracket is posted then.
+    """
+    found = session.exec(
+        select(PostseasonEntry, User)
+        .join(User, col(User.id) == col(PostseasonEntry.user_id))
+        .where(
+            col(PostseasonEntry.shared_bracket).is_not(None),
+            col(PostseasonEntry.shared_at).is_(None),
+            col(User.is_active).is_(True),
+        )
+        .order_by(col(PostseasonEntry.id))
+    ).all()
+    state = load_state(session, now=now) if found else None
+    if state is None or state.locked:
+        return ()
+    cards = []
+    for entry, user in found:
+        shared = entry.shared_bracket
+        if shared is None or entry.season != state.season:
+            continue
+        picks = {int(r): teams for r, teams in shared["picks"].items()}
+        cards.append(
+            _card(state, entry, user, shared["seeds"], build_bracket(shared["seeds"], picks))
+        )
+    return tuple(cards)
+
+
+def mark_bracket_shared(session: Session, entry_id: int, *, now: datetime | None = None) -> None:
+    """Record that Discord accepted this player's early post (caller commits)."""
+    entry = session.get(PostseasonEntry, entry_id)
+    if entry is not None and entry.shared_bracket is not None:
+        entry.shared_at = now or datetime.now(UTC)
+        session.add(entry)
+
+
 def unposted_brackets(session: Session, *, now: datetime | None = None) -> UnpostedBrackets:
     """The locked brackets Discord has not received yet; empty before the lock.
 
@@ -441,33 +551,12 @@ def unposted_brackets(session: Session, *, now: datetime | None = None) -> Unpos
     if not (started or due):
         return nothing
     seeds = state.official_seeds
-    cards = {
-        team_id: CardTeam(team.abbreviation, team.display_name, order.index(team_id) + 1)
-        for order in seeds.values()
-        for team_id, team in state.teams.items()
-        if team_id in order
-    }
-
-    def team(team_id: int | None) -> CardTeam | None:
-        return None if team_id is None else cards[team_id]
-
     rows = leaderboard(session, state)
     waiting = sorted(
         (r for r in rows if r.entry.posted_at is None), key=lambda r: r.user.display_name.lower()
     )
     return UnpostedBrackets(
-        tuple(
-            BracketCard(
-                entry_id=r.entry.id or 0,
-                season=state.season,
-                display_name=r.user.display_name,
-                games=tuple(
-                    CardGame(g.round, g.conference, team(g.home), team(g.away), team(g.winner))
-                    for g in r.games
-                ),
-            )
-            for r in waiting
-        ),
+        tuple(_card(state, r.entry, r.user, seeds, r.games) for r in waiting),
         first=len(waiting) == len(rows),
     )
 

@@ -27,6 +27,7 @@ import {
   ingestSeason,
   listUsers,
   reactivateUser,
+  resetBracketShare,
   revokeAdmin,
   setBotPersonality,
   type AdminPickSet,
@@ -237,6 +238,12 @@ export default function AdminPage() {
     [runRowAction, mergeUser],
   );
 
+  const onResetShare = useCallback(
+    (row: AdminUser) =>
+      void runRowAction(row.id, () => resetBracketShare(row.id), mergeUser),
+    [runRowAction, mergeUser],
+  );
+
   const onDelete = useCallback(
     (row: AdminUser) => {
       if (!window.confirm(`Delete ${row.display_name}? This removes their picks too.`)) {
@@ -305,6 +312,7 @@ export default function AdminPage() {
                   onToggleAdmin={onToggleAdmin}
                   onDelete={onDelete}
                   onEditPicks={openEditor}
+                  onResetShare={onResetShare}
                 />
               ))}
             </tbody>
@@ -704,6 +712,7 @@ function UserRow({
   onToggleAdmin,
   onDelete,
   onEditPicks,
+  onResetShare,
 }: {
   row: AdminUser;
   isSelf: boolean;
@@ -713,6 +722,7 @@ function UserRow({
   onToggleAdmin: (row: AdminUser) => void;
   onDelete: (row: AdminUser) => void;
   onEditPicks: (row: AdminUser) => void;
+  onResetShare: (row: AdminUser) => void;
 }) {
   // Self-guards mirror the server: the current admin's own active-toggle,
   // admin-toggle, and delete are all disabled (cannot_act_on_self / last_admin).
@@ -781,6 +791,14 @@ function UserRow({
               disabled={busy}
               onClick={() => onEditPicks(row)}
             />
+            {row.bracket_shared && (
+              <RowButton
+                label="Reset Discord post"
+                tone="neutral"
+                disabled={busy}
+                onClick={() => onResetShare(row)}
+              />
+            )}
             <RowButton
               label={row.is_active ? "Deactivate" : "Reactivate"}
               tone="neutral"
