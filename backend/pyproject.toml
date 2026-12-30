@@ -30,6 +30,7 @@ dependencies = [
     # via `uv pip install --system .`, so a dev-group entry is absent at runtime.
     "httpx>=0.28.1",
     "anthropic>=2.3.0",
+    "resvg-py>=0.5.0",
 ]
 
 [dependency-groups]
@@ -83,7 +84,7 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-"app" = ["seeds/data/*.json"]
+"app" = ["seeds/data/*.json", "bot/fonts/*"]
 
 [build-system]
 requires = ["setuptools>=77"]

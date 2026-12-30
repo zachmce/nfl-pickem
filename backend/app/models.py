@@ -475,6 +475,10 @@ class PostseasonEntry(SQLModel, table=True):
         sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False),
         default_factory=_utcnow,
     )
+    # When Discord accepted this bracket's image; NULL = still to be posted.
+    posted_at: datetime | None = Field(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
 
 
 class HistoricalGame(SQLModel, table=True):

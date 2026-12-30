@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlmodel import Session, col, select
@@ -376,3 +376,108 @@ def leaderboard(session: Session, state: PostseasonState) -> list[LeaderboardRow
         LeaderboardRow(user, totals.index(score.total) + 1, score, games, entry)
         for user, score, games, entry in scored
     ]
+
+
+# ---------------------------------------------------------------------------
+# Discord: brackets to post after the lock
+# ---------------------------------------------------------------------------
+
+# Lets a save that was accepted just before the lock finish before anything is posted.
+POST_DELAY = timedelta(minutes=1)
+
+
+@dataclass(frozen=True)
+class CardTeam:
+    abbreviation: str
+    display_name: str
+    seed: int
+
+    @property
+    def nickname(self) -> str:
+        return self.display_name.split(" ")[-1]
+
+
+@dataclass(frozen=True)
+class CardGame:
+    round: int
+    conference: str | None
+    home: CardTeam | None
+    away: CardTeam | None
+    winner: CardTeam | None
+
+
+@dataclass(frozen=True)
+class BracketCard:
+    """One player's bracket as plain data, safe to use outside the session."""
+
+    entry_id: int
+    season: int
+    display_name: str
+    games: tuple[CardGame, ...]
+
+
+@dataclass(frozen=True)
+class UnpostedBrackets:
+    cards: tuple[BracketCard, ...]
+    # True while no bracket of the season is out yet: the announcement goes first.
+    first: bool
+
+
+def unposted_brackets(session: Session, *, now: datetime | None = None) -> UnpostedBrackets:
+    """The locked brackets Discord has not received yet; empty before the lock.
+
+    A lock whose kickoff time is still a placeholder does not count: that time can move,
+    and a posted bracket cannot be taken back.
+    """
+    now = now or datetime.now(UTC)
+    nothing = UnpostedBrackets((), first=False)
+    state = load_state(session, now=now)
+    if state is None or not state.locked or state.official_seeds is None:
+        return nothing
+    started = any(g.status is not GameStatus.SCHEDULED for g in state.games if g.round == WILD_CARD)
+    due = (
+        state.lock_time_known and state.locks_at is not None and now >= state.locks_at + POST_DELAY
+    )
+    if not (started or due):
+        return nothing
+    seeds = state.official_seeds
+    cards = {
+        team_id: CardTeam(team.abbreviation, team.display_name, order.index(team_id) + 1)
+        for order in seeds.values()
+        for team_id, team in state.teams.items()
+        if team_id in order
+    }
+
+    def team(team_id: int | None) -> CardTeam | None:
+        return None if team_id is None else cards[team_id]
+
+    rows = leaderboard(session, state)
+    waiting = sorted(
+        (r for r in rows if r.entry.posted_at is None), key=lambda r: r.user.display_name.lower()
+    )
+    return UnpostedBrackets(
+        tuple(
+            BracketCard(
+                entry_id=r.entry.id or 0,
+                season=state.season,
+                display_name=r.user.display_name,
+                games=tuple(
+                    CardGame(g.round, g.conference, team(g.home), team(g.away), team(g.winner))
+                    for g in r.games
+                ),
+            )
+            for r in waiting
+        ),
+        first=len(waiting) == len(rows),
+    )
+
+
+def mark_brackets_posted(
+    session: Session, entry_ids: Sequence[int], *, now: datetime | None = None
+) -> None:
+    """Record that Discord accepted these brackets (caller commits)."""
+    for entry in session.exec(
+        select(PostseasonEntry).where(col(PostseasonEntry.id).in_(entry_ids))
+    ).all():
+        entry.posted_at = now or datetime.now(UTC)
+        session.add(entry)

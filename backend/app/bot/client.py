@@ -91,6 +91,7 @@ class PickemBot(commands.Bot):
         # Start the guild avatar sweep loop. Its before_loop waits until ready so
         # the first tick (the "on startup" sweep) iterates a populated member cache.
         self._avatar_sweep_loop.start()
+        self._bracket_loop.start()
 
         # Start the Redis event subscriber as a fire-and-forget background task.
         # It must NOT block setup_hook; one bad event never kills the loop (the
@@ -162,10 +163,29 @@ class PickemBot(commands.Bot):
         # iterates real members (this is the "on startup" sweep).
         await self.wait_until_ready()
 
+    @tasks.loop(minutes=1)
+    async def _bracket_loop(self) -> None:
+        """Post postseason brackets once they are locked (issue #452).
+
+        Reads what is still unposted from the database instead of waiting for a Redis
+        event, so a bot that was down at the lock posts them when it is back.
+        """
+        from app.bot.bracket_post import post_brackets
+
+        try:
+            await post_brackets(self, get_settings())
+        except Exception:
+            logger.warning("bracket_post_failed", exc_info=True)
+
+    @_bracket_loop.before_loop
+    async def _bracket_before(self) -> None:
+        await self.wait_until_ready()
+
     async def close(self) -> None:
         """Cancel background tasks on close (heartbeat loop + avatar sweep + event subscriber)."""
         self._heartbeat_loop.cancel()
         self._avatar_sweep_loop.cancel()
+        self._bracket_loop.cancel()
         task = getattr(self, "_notifier_task", None)
         if task is not None:
             task.cancel()
