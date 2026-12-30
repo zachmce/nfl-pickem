@@ -1,16 +1,16 @@
 """Draw one player's bracket as a PNG for Discord (pure: data in, bytes out).
 
-Square, because Discord crops several attachments in one message to a square grid.
-Teams are shown by name and color, so no logo has to be fetched.
+An SVG is built here and rendered by resvg. Square, because Discord crops several
+attachments in one message to a square grid. Teams are shown by name and color, so no
+logo has to be fetched.
 """
 
 from __future__ import annotations
 
-from functools import lru_cache
-from io import BytesIO
+from html import escape
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+import resvg_py
 
 from app.bot.team_emoji import NEUTRAL_EMBED_COLOR, resolve_team_color
 from app.services.postseason import BracketCard, CardGame, CardTeam
@@ -28,131 +28,145 @@ _GAP = 24
 _ROW = 52
 _GAME = 2 * _ROW
 _GAME_GAP = 12
+_MAX_NAME = 72
 
-_INK = (17, 24, 39)
-_MUTED = (100, 108, 122)
-_LINE = (209, 213, 219)
-_PANEL = (244, 245, 247)
-_WHITE = (255, 255, 255)
+_INK = "#111827"
+_MUTED = "#646c7a"
+_LINE = "#d1d5db"
+_PANEL = "#f4f5f7"
+_WHITE = "#ffffff"
 
-_FONTS = Path(__file__).with_name("fonts")
+_FONTS = [
+    str(Path(__file__).with_name("fonts") / f"Inter-{weight}.ttf") for weight in ("Regular", "Bold")
+]
 _ROUND_TITLES = {WILD_CARD: "Wild Card", DIVISIONAL: "Divisional", CONFERENCE: "Championship"}
 
 
-@lru_cache
-def _font(size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(_FONTS / f"Inter-{'Bold' if bold else 'Regular'}.ttf", size)
+def _text(
+    x: float,
+    y: float,
+    text: str,
+    size: int,
+    fill: str,
+    *,
+    bold: bool = False,
+    anchor: str = "start",
+) -> str:
+    """One line of text, vertically centered on ``y``."""
+    weight = 700 if bold else 400
+    return (
+        f'<text x="{x}" y="{y + size * 0.36:.1f}" font-size="{size}" font-weight="{weight}" '
+        f'fill="{fill}" text-anchor="{anchor}">{escape(text)}</text>'
+    )
 
 
-def _fit(draw: ImageDraw.ImageDraw, text: str, width: float, size: int) -> ImageFont.FreeTypeFont:
-    """The bold font at ``size``, shrunk until ``text`` fits (not below 24)."""
-    while size > 24 and draw.textlength(text, font=_font(size, bold=True)) > width:
-        size -= 2
-    return _font(size, bold=True)
+def _box(x: float, y: float, width: float, height: float, fill: str, *, line: bool = False) -> str:
+    stroke = f' stroke="{_LINE}" stroke-width="2"' if line else ""
+    return (
+        f'<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="10" fill="{fill}"{stroke}/>'
+    )
 
 
-def _glyph(font: ImageFont.FreeTypeFont, char: str) -> bytes:
-    return bytes(font.getmask(char))  # pyright: ignore[reportArgumentType]
-
-
-def _drawable(text: str) -> str:
-    """``text`` without characters the font lacks (emoji, mostly); they print as boxes."""
-    font = _font(24, bold=True)
-    missing = _glyph(font, "\uffff")
-    kept = "".join(c for c in text if c == " " or _glyph(font, c) != missing)
-    return " ".join(kept.split()) or "Player"
-
-
-def _clip(draw: ImageDraw.ImageDraw, text: str, width: float, font: ImageFont.FreeTypeFont) -> str:
-    if draw.textlength(text, font=font) <= width:
-        return text
-    while text and draw.textlength(text + "…", font=font) > width:
-        text = text[:-1]
-    return text.rstrip() + "…"
-
-
-def _color(team: CardTeam) -> tuple[int, int, int]:
+def _colors(team: CardTeam) -> tuple[str, str]:
+    """The team's color and black or white, whichever reads better on it."""
     value = resolve_team_color(team.abbreviation) or NEUTRAL_EMBED_COLOR
-    return (value >> 16 & 255, value >> 8 & 255, value & 255)
+    red, green, blue = value >> 16 & 255, value >> 8 & 255, value & 255
+    light = 0.299 * red + 0.587 * green + 0.114 * blue > 150
+    return f"#{value:06x}", _INK if light else _WHITE
 
 
-def _on(color: tuple[int, int, int]) -> tuple[int, int, int]:
-    """Black or white text, whichever reads better on ``color``."""
-    red, green, blue = color
-    return _INK if 0.299 * red + 0.587 * green + 0.114 * blue > 150 else _WHITE
+def _printable(name: str) -> str:
+    """``name`` on one line in scripts Inter has (Latin, Greek, Cyrillic); emoji are dropped."""
+    drawn = "".join(
+        c if c.isprintable() else " " for c in name if c < "\u0530" or "\u2010" <= c <= "\u2027"
+    )
+    clean = " ".join(drawn.split()) or "Player"
+    return clean if len(clean) <= _MAX_NAME else clean[: _MAX_NAME - 1].rstrip() + "…"
 
 
-def _game(draw: ImageDraw.ImageDraw, x: int, y: int, width: int, game: CardGame) -> None:
-    box = (x, y, x + width, y + _GAME)
+def _game(x: int, y: int, width: int, game: CardGame) -> list[str]:
     if game.winner is None:
-        draw.rounded_rectangle(box, radius=10, fill=_PANEL, outline=_LINE, width=2)
-        draw.text((x + width / 2, y + _GAME / 2), "No pick", _MUTED, font=_font(26), anchor="mm")
-        return
-    draw.rounded_rectangle(box, radius=10, fill=_WHITE, outline=_LINE, width=2)
+        return [
+            _box(x, y, width, _GAME, _PANEL, line=True),
+            _text(x + width / 2, y + _GAME / 2, "No pick", 26, _MUTED, anchor="middle"),
+        ]
+    parts = [_box(x, y, width, _GAME, _WHITE, line=True)]
     for i, team in enumerate((game.away, game.home)):
         if team is None:
             continue
         top = y + i * _ROW
         won = team == game.winner
+        color, ink = _colors(team)
         if won:
-            draw.rounded_rectangle((x, top, x + width, top + _ROW), radius=10, fill=_color(team))
-        color = _on(_color(team)) if won else _MUTED
+            parts.append(_box(x, top, width, _ROW, color))
+        else:
+            ink = _MUTED
         middle = top + _ROW / 2
-        draw.text((x + 26, middle), str(team.seed), color, font=_font(22, bold=won), anchor="mm")
-        draw.text((x + 50, middle), team.nickname, color, font=_font(28, bold=won), anchor="lm")
+        parts.append(_text(x + 26, middle, str(team.seed), 22, ink, bold=won, anchor="middle"))
+        parts.append(_text(x + 50, middle, team.nickname, 28, ink, bold=won))
+    return parts
 
 
-def _conference(draw: ImageDraw.ImageDraw, top: int, name: str, games: list[CardGame]) -> int:
-    """Draw one conference and return the y below it."""
-    draw.text((_MARGIN, top), name, _INK, font=_font(32, bold=True))
+def _conference(top: int, name: str, games: list[CardGame]) -> list[str]:
+    parts = [_text(_MARGIN, top + 18, name, 32, _INK, bold=True)]
     width = (SIZE - 2 * _MARGIN - 2 * _GAP) // 3
-    first = top + 78
     step = _GAME + _GAME_GAP
     height = 3 * step - _GAME_GAP
     for column, round_ in enumerate((WILD_CARD, DIVISIONAL, CONFERENCE)):
         x = _MARGIN + column * (width + _GAP)
-        draw.text((x, top + 44), _ROUND_TITLES[round_], _MUTED, font=_font(22))
+        parts.append(_text(x, top + 57, _ROUND_TITLES[round_], 22, _MUTED))
         played = [g for g in games if g.round == round_]
         used = len(played) * step - _GAME_GAP
         for i, game in enumerate(played):
-            _game(draw, x, first + (height - used) // 2 + i * step, width, game)
-    return first + height
+            parts += _game(x, top + 78 + (height - used) // 2 + i * step, width, game)
+    return parts
+
+
+def _champion(final: CardGame) -> list[str]:
+    """The headline: a full-width band in the champion's color."""
+    top, height, width = 144, 140, SIZE - 2 * _MARGIN
+    if final.winner is None:
+        return [
+            _box(_MARGIN, top, width, height, _PANEL),
+            _text(_MARGIN + 28, top + 70, "No champion picked", 44, _MUTED),
+        ]
+    color, ink = _colors(final.winner)
+    name = final.winner.display_name
+    parts = [
+        _box(_MARGIN, top, width, height, color),
+        _text(_MARGIN + 28, top + 34, "Super Bowl champion", 24, ink),
+        _text(_MARGIN + 28, top + 90, name, 64 if len(name) <= 18 else 54, ink, bold=True),
+    ]
+    loser = final.away if final.winner == final.home else final.home
+    if loser is not None:
+        right = SIZE - _MARGIN - 28
+        parts.append(_text(right, top + 90, f"over the {loser.nickname}", 32, ink, anchor="end"))
+    return parts
 
 
 def render_bracket(card: BracketCard) -> bytes:
     """The bracket of ``card`` as PNG bytes."""
-    image = Image.new("RGB", (SIZE, SIZE), _WHITE)
-    draw = ImageDraw.Draw(image)
-    inner = SIZE - 2 * _MARGIN
-
-    draw.text((_MARGIN, 34), f"{card.season} postseason bracket", _MUTED, font=_font(24))
-    name = _drawable(card.display_name)
-    font = _fit(draw, name, inner, 54)
-    draw.text((_MARGIN, 98), _clip(draw, name, inner, font), _INK, font=font, anchor="lm")
-
-    # The champion is the headline: a full-width band in the team's color.
-    final = next(g for g in card.games if g.round == SUPER_BOWL)
-    top, bottom = 144, 284
-    if final.winner is None:
-        draw.rounded_rectangle((_MARGIN, top, SIZE - _MARGIN, bottom), radius=14, fill=_PANEL)
-        draw.text((_MARGIN + 28, 214), "No champion picked", _MUTED, font=_font(44), anchor="lm")
-    else:
-        color = _color(final.winner)
-        ink = _on(color)
-        draw.rounded_rectangle((_MARGIN, top, SIZE - _MARGIN, bottom), radius=14, fill=color)
-        draw.text((_MARGIN + 28, top + 20), "Super Bowl champion", ink, font=_font(24))
-        title = _fit(draw, final.winner.display_name, inner - 300, 64)
-        draw.text((_MARGIN + 28, top + 92), final.winner.display_name, ink, font=title, anchor="lm")
-        loser = final.away if final.winner == final.home else final.home
-        if loser is not None:
-            line = f"over the {loser.nickname}"
-            draw.text((SIZE - _MARGIN - 28, top + 92), line, ink, font=_font(32), anchor="rm")
-
-    y = 312
-    for conference in CONFERENCES:
+    name = _printable(card.display_name)
+    # Inter Bold averages about 0.6 em a character: shrink a long name to one line.
+    size = max(24, min(54, int((SIZE - 2 * _MARGIN) / (0.62 * len(name)))))
+    parts = [
+        _text(_MARGIN, 48, f"{card.season} postseason bracket", 24, _MUTED),
+        _text(_MARGIN, 98, name, size, _INK, bold=True),
+        *_champion(next(g for g in card.games if g.round == SUPER_BOWL)),
+    ]
+    for i, conference in enumerate(CONFERENCES):
         games = [g for g in card.games if g.conference == conference]
-        y = _conference(draw, y, conference, games) + 34
-
-    out = BytesIO()
-    image.save(out, "PNG", optimize=True)
-    return out.getvalue()
+        parts += _conference(312 + i * 448, conference, games)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" '
+        f'font-family="Inter">{"".join(parts)}</svg>'
+    )
+    return bytes(
+        resvg_py.svg_to_bytes(
+            svg_string=svg,
+            background=_WHITE,
+            skip_system_fonts=True,
+            font_files=_FONTS,
+            font_family="Inter",
+        )
+    )

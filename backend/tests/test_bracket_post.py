@@ -2,16 +2,14 @@
 
 import unittest
 from datetime import timedelta
-from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from PIL import Image
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.bot import bracket_post
-from app.bot.bracket_image import SIZE, _drawable, render_bracket
+from app.bot.bracket_image import SIZE, _printable, render_bracket
 from app.demo.stage import jump_to_stage
 from app.models import GameStatus, PostseasonEntry, PostseasonGame, User
 from app.seeds.demo import seed_demo
@@ -112,14 +110,22 @@ class RenderTests(unittest.TestCase):
             card(winner=None),
             card(name="🏈" * 40),
             card(name="W" * 100),
+            card(name=""),
+            card(name="bad\x00\ud800name"),
             BracketCard(1, 2026, "Zoe", tuple(empty)),
         ):
-            image = Image.open(BytesIO(render_bracket(item)))
-            self.assertEqual((image.format, image.size), ("PNG", (SIZE, SIZE)))
+            png = render_bracket(item)
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+            width, height = int.from_bytes(png[16:20]), int.from_bytes(png[20:24])
+            self.assertEqual((width, height), (SIZE, SIZE))
 
-    def test_characters_the_font_lacks_are_dropped(self) -> None:
-        self.assertEqual(_drawable("Žoë 🏈 Smith"), "Žoë Smith")
-        self.assertEqual(_drawable("🏈"), "Player")
+    def test_names_are_escaped_and_cleaned(self) -> None:
+        plain = render_bracket(card(name="Zoe"))
+        self.assertNotEqual(render_bracket(card(name="</text><rect/> & <b>")), plain)
+        self.assertEqual(_printable("a\x00b\n  c"), "a b c")
+        self.assertEqual(len(_printable("x" * 100)), 72)
+        self.assertEqual(_printable("Žoë 🏈 O’Neil"), "Žoë O’Neil")
+        self.assertEqual(_printable("🏈"), "Player")
 
 
 class PostTests(unittest.IsolatedAsyncioTestCase):
