@@ -53,6 +53,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.models import Pick, User
+from app.services import postseason
 
 logger = structlog.get_logger(__name__)
 
@@ -78,6 +79,8 @@ class AdminUserRow:
     is_protected: bool
     created_at: datetime
     pick_count: int
+    # The player used their one early bracket post to Discord (an admin can reset it).
+    bracket_shared: bool
 
 
 def _pick_counts(session: Session) -> dict[int, int]:
@@ -89,11 +92,18 @@ def _pick_counts(session: Session) -> dict[int, int]:
     return {user_id: count for user_id, count in rows}
 
 
-def _row_for(session: Session, user: User, counts: dict[int, int] | None = None) -> AdminUserRow:
+def _row_for(
+    session: Session,
+    user: User,
+    counts: dict[int, int] | None = None,
+    shared: set[int] | None = None,
+) -> AdminUserRow:
     """Build an :class:`AdminUserRow` for one user (pick_count from ``counts``)."""
     assert user.id is not None
     if counts is None:
         counts = _pick_counts(session)
+    if shared is None:
+        shared = postseason.shared_user_ids(session)
     return AdminUserRow(
         id=user.id,
         display_name=user.display_name,
@@ -104,6 +114,7 @@ def _row_for(session: Session, user: User, counts: dict[int, int] | None = None)
         is_protected=user.is_protected,
         created_at=user.created_at,
         pick_count=counts.get(user.id, 0),
+        bracket_shared=user.id in shared,
     )
 
 
@@ -114,8 +125,9 @@ def list_users(session: Session) -> list[AdminUserRow]:
     no picks report 0. Ordered by ``id`` for a stable listing.
     """
     counts = _pick_counts(session)
+    shared = postseason.shared_user_ids(session)
     users = session.exec(select(User).order_by(User.id)).all()
-    return [_row_for(session, u, counts) for u in users]
+    return [_row_for(session, u, counts, shared) for u in users]
 
 
 def _get_user_or_raise(session: Session, user_id: int) -> User:
@@ -130,6 +142,15 @@ def _count_admins(session: Session, *, active_only: bool = False) -> int:
     if active_only:
         stmt = stmt.where(User.is_active == True)
     return session.exec(stmt).one()
+
+
+def reset_bracket_share(session: Session, caller_id: int, user_id: int) -> AdminUserRow:
+    """Let a player (or the caller) post their bracket to Discord once more."""
+    user = _get_user_or_raise(session, user_id)
+    postseason.reset_share(session, user_id=user_id)
+    session.commit()
+    logger.info("bracket_share_reset", user_id=user_id, caller_id=caller_id)
+    return _row_for(session, user)
 
 
 def deactivate_user(session: Session, caller_id: int, user_id: int) -> AdminUserRow:

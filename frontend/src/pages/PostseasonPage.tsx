@@ -18,6 +18,7 @@ import type {
   Picks,
   Postseason,
   Seeds,
+  ShareState,
 } from "../lib/postseason";
 import {
   buildBracket,
@@ -29,6 +30,7 @@ import {
   prunePicks,
   savePostseason,
   seedsFromStandings,
+  shareBracket,
   startingSeeds,
 } from "../lib/postseason";
 import { ERROR_POSTSEASON, LOADING_POSTSEASON } from "../lib/strings";
@@ -81,6 +83,8 @@ function Editor({
     prunePicks(official ?? data.my_seeds, data.my_picks),
   );
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [share, setShare] = useState<ShareState | "sending">(data.my_share);
+  const [shareError, setShareError] = useState<string | null>(null);
   const seeds = official ?? mySeeds;
 
   // The unsaved bracket, sent after a short pause or when leaving the page.
@@ -126,6 +130,35 @@ function Editor({
     setSaveState("saving");
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, SAVE_DELAY_MS);
+  }
+
+  async function postToDiscord() {
+    if (
+      !window.confirm(
+        "Post your bracket to Discord as it is now? You can do this once.",
+      )
+    )
+      return;
+    setShare("sending");
+    setShareError(null);
+    // The server posts what is saved, so the last change has to land first.
+    flush();
+    await queue.current;
+    if (pending.current) {
+      setShare("available");
+      return;
+    }
+    try {
+      await shareBracket();
+      setShare("queued");
+    } catch (e) {
+      setShare("available");
+      setShareError(
+        e instanceof ApiError
+          ? e.message
+          : "Couldn't post your bracket. Please try again.",
+      );
+    }
   }
 
   const games = buildBracket(seeds, picks);
@@ -229,6 +262,36 @@ function Editor({
         teams={teams}
         onChange={(next) => change(seeds, next)}
       />
+
+      <section
+        aria-label="Post to Discord"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4"
+      >
+        <p role="status" className="text-sm text-fg-muted">
+          {share === "posted"
+            ? "You posted a bracket to Discord. You can still change your picks here."
+            : share === "queued"
+              ? "Your bracket is on its way to Discord. You can still change your picks here."
+              : picked < 13
+                ? "Pick all 13 games to show off your bracket on Discord before it locks."
+                : "Show off your bracket on Discord. You can do this once, and still change your picks afterwards."}
+        </p>
+        {(share === "available" || share === "sending") && (
+          <button
+            type="button"
+            disabled={picked < 13 || share === "sending"}
+            className={`${button} disabled:cursor-not-allowed disabled:opacity-50`}
+            onClick={() => void postToDiscord()}
+          >
+            {share === "sending" ? "Posting…" : "Post to Discord"}
+          </button>
+        )}
+        {shareError && (
+          <p role="alert" className="w-full text-sm text-danger-fg">
+            {shareError}
+          </p>
+        )}
+      </section>
     </div>
   );
 }

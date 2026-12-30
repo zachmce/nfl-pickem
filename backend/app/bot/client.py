@@ -92,6 +92,7 @@ class PickemBot(commands.Bot):
         # the first tick (the "on startup" sweep) iterates a populated member cache.
         self._avatar_sweep_loop.start()
         self._bracket_loop.start()
+        self._share_loop.start()
 
         # Start the Redis event subscriber as a fire-and-forget background task.
         # It must NOT block setup_hook; one bad event never kills the loop (the
@@ -181,11 +182,26 @@ class PickemBot(commands.Bot):
     async def _bracket_before(self) -> None:
         await self.wait_until_ready()
 
+    @tasks.loop(seconds=15)
+    async def _share_loop(self) -> None:
+        """Post the brackets players asked to show off before the lock."""
+        from app.bot.bracket_post import post_shares
+
+        try:
+            await post_shares(self, get_settings())
+        except Exception:
+            logger.warning("bracket_share_failed", exc_info=True)
+
+    @_share_loop.before_loop
+    async def _share_before(self) -> None:
+        await self.wait_until_ready()
+
     async def close(self) -> None:
         """Cancel background tasks on close (heartbeat loop + avatar sweep + event subscriber)."""
         self._heartbeat_loop.cancel()
         self._avatar_sweep_loop.cancel()
         self._bracket_loop.cancel()
+        self._share_loop.cancel()
         task = getattr(self, "_notifier_task", None)
         if task is not None:
             task.cancel()

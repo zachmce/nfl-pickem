@@ -2,7 +2,8 @@
 
 The acting user always comes from the session, never the request, so a player can only
 read or change their own bracket. Other players' brackets are served by the leaderboard
-and only after the lock (same rule as the weekly picks).
+and only after the lock (same rule as the weekly picks). A player may show their own
+bracket earlier by posting it to Discord.
 """
 
 from __future__ import annotations
@@ -87,6 +88,11 @@ def _read(state: service.PostseasonState, entry: PostseasonEntry | None) -> Post
         games=games,
         my_seeds=entry.seeds if entry else {c: [None] * SEEDS_PER_CONFERENCE for c in CONFERENCES},
         my_picks=entry.picks if entry else {str(r): [] for r in ROUNDS},
+        my_share="available"
+        if entry is None or entry.shared_bracket is None
+        else "queued"
+        if entry.shared_at is None
+        else "posted",
     )
 
 
@@ -117,6 +123,14 @@ def save(
     commit_or_conflict(session, reason="concurrent_bracket_conflict")
     session.refresh(entry)
     return _read(state, entry)
+
+
+@router.post("/entry/share", status_code=204)
+def share(user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> None:
+    """Queue the caller's complete bracket for Discord (409 when locked or already used)."""
+    assert user.id is not None
+    service.share_entry(session, user_id=user.id)
+    commit_or_conflict(session, reason="concurrent_bracket_conflict")
 
 
 @router.get("/leaderboard", response_model=PostseasonLeaderboard)

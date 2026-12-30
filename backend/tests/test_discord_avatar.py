@@ -297,6 +297,7 @@ class DiscordIdSnowflakePrecisionTests(unittest.TestCase):
             is_protected=False,
             created_at=datetime(2026, 1, 1, tzinfo=UTC),
             pick_count=0,
+            bracket_shared=False,
         )
         dumped = read.model_dump(mode="json")
         self.assertEqual(dumped["discord_id"], self.SNOWFLAKE_STR)

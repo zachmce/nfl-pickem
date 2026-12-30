@@ -19,7 +19,12 @@ from app.scoreboard.espn import EspnScoreboardSource, normalize_postseason, norm
 from app.scoreboard.port import PostseasonSource, ScoreboardFetchError
 from app.seeds.demo import seed_demo
 from app.services.auth import create_session_cookie
-from app.services.postseason import load_state, refresh_postseason
+from app.services.postseason import (
+    load_state,
+    mark_bracket_shared,
+    refresh_postseason,
+    unposted_shares,
+)
 
 
 class PostseasonTests(unittest.TestCase):
@@ -122,6 +127,72 @@ class PostseasonTests(unittest.TestCase):
             self.assertEqual(response.status_code, 422, afc)
         self.assertEqual(self.put(picks={"1": [999999]}).status_code, 422)
         self.assertEqual(self.put(picks={"5": []}).status_code, 422)
+
+    # --- the one early post to Discord ---------------------------------------
+
+    def share(self, name: str = "zoe"):
+        return self.client.post("/api/postseason/entry/share", headers=self.headers(name))
+
+    def test_share_posts_a_copy_once_until_an_admin_resets_it(self) -> None:
+        self.assertEqual(self.client.post("/api/postseason/entry/share").status_code, 401)
+        self.assertEqual(self.share().json()["error"]["reason"], "bracket_incomplete")
+        self.put(seeds=self.seeds, picks={**self.picks(), "4": []})
+        self.assertEqual(self.share().json()["error"]["reason"], "bracket_incomplete")
+        self.assertEqual(self.get().json()["my_share"], "available")
+
+        self.put(seeds=self.seeds, picks=self.picks())
+        self.assertEqual(self.share().status_code, 204)
+        self.assertEqual(self.get().json()["my_share"], "queued")
+        self.assertEqual(self.share().json()["error"]["reason"], "already_shared")
+
+        # Changed after the click: the copy is posted, the bracket stays editable.
+        changed = self.put(seeds=self.seeds, picks={**self.picks(), "4": self.ids("NE")})
+        self.assertEqual(changed.json()["my_picks"]["4"], self.ids("NE"))
+        with Session(self.engine) as session:
+            (card,) = unposted_shares(session)
+            self.assertEqual(card.display_name, "zoe")
+            self.assertTrue(all(g.winner for g in card.games))
+            final = card.games[-1]
+            assert final.winner is not None
+            self.assertEqual((final.winner.abbreviation, final.winner.seed), ("SEA", 1))
+            mark_bracket_shared(session, card.entry_id)
+            session.commit()
+            self.assertEqual(unposted_shares(session), ())
+        self.assertEqual(self.get().json()["my_share"], "posted")
+        self.assertEqual(self.share().status_code, 409)
+
+        def shared() -> dict[str, bool]:
+            users = self.client.get("/api/admin/users", headers=self.headers("boss")).json()
+            return {u["display_name"]: u["bracket_shared"] for u in users["users"]}
+
+        self.assertEqual({n for n, used in shared().items() if used}, {"zoe"})
+        with Session(self.engine) as session:
+            zoe = session.exec(select(User).where(User.display_name == "zoe")).one().id
+        path = f"/api/admin/users/{zoe}/reset-bracket-share"
+        self.assertEqual(self.client.post(path, headers=self.headers()).status_code, 403)
+        reset = self.client.post(path, headers=self.headers("boss"))
+        self.assertEqual((reset.status_code, reset.json()["bracket_shared"]), (200, False))
+        self.assertEqual(self.share().status_code, 204)
+        with Session(self.engine) as session:
+            (card,) = unposted_shares(session)
+            final = card.games[-1]
+            assert final.winner is not None
+            self.assertEqual(final.winner.abbreviation, "NE")
+        missing = self.client.post(
+            "/api/admin/users/999999/reset-bracket-share", headers=self.headers("boss")
+        )
+        self.assertEqual(missing.status_code, 404)
+
+    def test_share_ends_at_the_lock(self) -> None:
+        self.put(seeds=self.seeds, picks=self.picks())
+        self.assertEqual(self.share().status_code, 204)
+        with Session(self.engine) as session:
+            state = load_state(session)
+            assert state is not None and state.locks_at is not None
+            self.assertEqual(len(unposted_shares(session)), 1)
+            self.assertEqual(unposted_shares(session, now=state.locks_at), ())
+        self.jump("wild_card")
+        self.assertEqual(self.share().json()["error"]["reason"], "bracket_locked")
 
     # --- the real field ----------------------------------------------------
 

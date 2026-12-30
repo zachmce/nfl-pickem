@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getPostseason: vi.fn(),
   getLeaderboard: vi.fn(),
   savePostseason: vi.fn(),
+  shareBracket: vi.fn(),
 }));
 vi.mock("../lib/postseason", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/postseason")>()),
@@ -56,6 +57,7 @@ function state(over: Partial<Postseason> = {}): Postseason {
     games: [],
     my_seeds: NONE,
     my_picks: { 1: [], 2: [], 3: [], 4: [] },
+    my_share: "available",
     ...over,
   };
 }
@@ -139,6 +141,55 @@ describe("PostseasonPage", () => {
       timeout: 2000,
     });
     expect(mocks.savePostseason.mock.calls[0][1]).toBeUndefined();
+  });
+
+  // Every favorite wins: 1 beats 2 for the AFC, 11 beats 12 for the NFC.
+  const FULL = { 1: [2, 3, 4, 12, 13, 14], 2: [1, 2, 11, 12], 3: [1, 11], 4: [1] };
+  const postButton = () =>
+    screen.findByRole<HTMLButtonElement>("button", { name: "Post to Discord" });
+
+  it("posts a complete bracket once, after saving the last change", async () => {
+    mocks.getPostseason.mockResolvedValue(
+      state({ my_seeds: SEEDS, my_picks: { ...FULL, 4: [] } }),
+    );
+    mocks.shareBracket.mockResolvedValue(undefined);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<PostseasonPage />);
+    expect((await postButton()).disabled).toBe(true);
+    const final = screen.getByRole("group", { name: /A1.*N1|N1.*A1/ });
+    fireEvent.click(within(final).getByRole("button", { name: /A1/ }));
+
+    fireEvent.click(await postButton());
+    expect(mocks.shareBracket).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(await postButton());
+    expect(await screen.findByText(/on its way to Discord/)).toBeTruthy();
+    expect(mocks.savePostseason.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.shareBracket.mock.invocationCallOrder[0],
+    );
+    expect(screen.queryByRole("button", { name: "Post to Discord" })).toBeNull();
+  });
+
+  it("does not post while the last change is unsaved, and shows a refusal", async () => {
+    mocks.getPostseason.mockResolvedValue(
+      state({ my_seeds: SEEDS, my_picks: { ...FULL, 4: [] } }),
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    mocks.savePostseason.mockRejectedValueOnce(new Error("offline"));
+    render(<PostseasonPage />);
+    await postButton();
+    const final = screen.getByRole("group", { name: /A1.*N1|N1.*A1/ });
+    fireEvent.click(within(final).getByRole("button", { name: /A1/ }));
+    fireEvent.click(await postButton());
+    await screen.findByText("Try again");
+    expect(mocks.shareBracket).not.toHaveBeenCalled();
+
+    mocks.shareBracket.mockRejectedValueOnce(
+      new ApiError(409, "You already posted your bracket"),
+    );
+    fireEvent.click(await postButton());
+    expect((await screen.findByRole("alert")).textContent).toMatch(/already posted/);
   });
 
   it("offers a retry when saving fails, and reloads when the server says locked", async () => {

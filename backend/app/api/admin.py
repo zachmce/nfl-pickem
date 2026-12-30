@@ -24,7 +24,7 @@ The mutating POST/DELETE routes work WITH the existing double-submit CSRF
 middleware exactly as :mod:`app.api.picks` relies on (cookie auth requires
 ``X-CSRF-Token``; bearer is exempt) — there is no CSRF special-casing here.
 
-Response contract (pinned — Task 3 asserts it): the four POST mutations all
+Response contract (pinned — Task 3 asserts it): the POST mutations all
 return HTTP 200 with the updated target as :class:`AdminUserRead` (including its
 refreshed ``pick_count``); DELETE returns 204 with no body.
 """
@@ -67,6 +67,7 @@ from app.services.admin import (
     grant_admin,
     list_users,
     reactivate_user,
+    reset_bracket_share,
     revoke_admin,
 )
 from app.services.admin_picks import (
@@ -215,6 +216,21 @@ def revoke(
     assert admin.id is not None
     try:
         return _read(revoke_admin(session, caller_id=admin.id, user_id=user_id))
+    except ValueError as exc:
+        _raise_for_service_error(exc)
+        raise
+
+
+@router.post("/users/{user_id}/reset-bracket-share", response_model=AdminUserRead)
+def reset_share(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    session: Session = Depends(get_session),
+) -> AdminUserRead:
+    """Let a user post their bracket to Discord once more. 404 on missing."""
+    assert admin.id is not None
+    try:
+        return _read(reset_bracket_share(session, caller_id=admin.id, user_id=user_id))
     except ValueError as exc:
         _raise_for_service_error(exc)
         raise

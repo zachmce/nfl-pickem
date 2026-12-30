@@ -48,6 +48,7 @@ class AdminUserRead(BaseModel):
     is_protected: bool
     created_at: datetime
     pick_count: int
+    bracket_shared: bool
 
     @classmethod
     def from_row(cls, row: AdminUserRow) -> AdminUserRead:
@@ -62,6 +63,7 @@ class AdminUserRead(BaseModel):
             is_protected=row.is_protected,
             created_at=row.created_at,
             pick_count=row.pick_count,
+            bracket_shared=row.bracket_shared,
         )
 
 

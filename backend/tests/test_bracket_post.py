@@ -155,9 +155,17 @@ class PostTests(unittest.IsolatedAsyncioTestCase):
         async def mark(ids):
             self.events.append(("mark", ids))
 
+        async def shares():
+            return self.found.cards
+
+        async def mark_shared(entry_id):
+            self.events.append(("shared", entry_id))
+
         for name, fake in (
             ("get_unposted_brackets_async", unposted),
             ("mark_brackets_posted_async", mark),
+            ("get_unposted_shares_async", shares),
+            ("mark_bracket_shared_async", mark_shared),
         ):
             patcher = patch.object(bracket_post.db_bridge, name, fake)
             patcher.start()
@@ -213,6 +221,27 @@ class PostTests(unittest.IsolatedAsyncioTestCase):
             for _ in range(5):
                 await self.run_once()
         self.assertEqual(attempts.count(2), bracket_post.MAX_RENDER_ATTEMPTS)
+
+    async def test_shares_go_out_one_by_one_and_a_failed_one_is_kept(self) -> None:
+        self.found = UnpostedBrackets((card(1, "*Zoe*"), card(2, "Max")), first=True)
+        self.fail_send_at = 1
+        with (
+            patch.object(bracket_post, "render_bracket", return_value=b"png"),
+            self.assertRaises(RuntimeError),
+        ):
+            await bracket_post.post_shares(self.client, self.settings)
+        self.assertEqual([e[0] for e in self.events], ["send", "shared"])
+        self.assertIn(r"**\*Zoe\***", self.events[0][1])
+        self.assertEqual(self.events[1][1], 1)
+
+    async def test_demo_and_missing_channel_share_nothing(self) -> None:
+        self.found = UnpostedBrackets(self.cards(1), first=True)
+        self.settings.is_demo_data = True
+        self.assertEqual(await bracket_post.post_shares(self.client, self.settings), 0)
+        self.settings.is_demo_data = False
+        self.channels.clear()
+        self.assertEqual(await bracket_post.post_shares(self.client, self.settings), 0)
+        self.assertEqual(self.events, [])
 
     async def test_demo_missing_channel_and_nothing_due_post_nothing(self) -> None:
         self.assertEqual(await self.run_once(), 0)
