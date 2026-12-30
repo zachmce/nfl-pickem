@@ -16,6 +16,7 @@ export const LOADING_MY_PICKS = "Loading your picks…";
 export const LOADING_STANDINGS = "Loading the season scoreboard…";
 export const LOADING_WEEKLY = "Loading this week's picks…";
 export const LOADING_CALENDAR = "Loading the schedule…";
+export const LOADING_POSTSEASON = "Loading the postseason…";
 export const LOADING_WEEK_STATUS = "Loading week…";
 
 // --- Error ---------------------------------------------------------------- //
@@ -27,6 +28,8 @@ export const ERROR_WEEKLY =
   "Couldn't load the weekly results. Please try again later.";
 export const ERROR_CALENDAR =
   "Couldn't load the calendar. Please try again later.";
+export const ERROR_POSTSEASON =
+  "Couldn't load the postseason. Please try again later.";
 /**
  * ContextBar's inline error stays terse — it is a one-line chip, not a page
  * block — but is sourced here so it no longer drifts from the page errors.

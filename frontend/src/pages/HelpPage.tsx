@@ -293,6 +293,47 @@ export default function HelpPage() {
         </p>
       </details>
 
+      {/* Keep in sync with app/services/postseason_bracket.py. */}
+      <details className="space-y-3 rounded-lg border border-border bg-surface p-4">
+        <summary className="cursor-pointer text-lg font-bold text-fg">
+          Postseason bracket
+        </summary>
+        <p className="text-sm text-fg-muted">
+          In the playoffs a bracket replaces the weekly picks. You pick who wins
+          each game, no spreads or totals.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 text-sm text-fg-muted">
+          <li>
+            During the regular season you predict the seven seeds in each
+            conference and can already fill out a full bracket. Seeds score no
+            points; they set up your matchups.
+          </li>
+          <li>
+            When the regular season ends the real seeds take over. Your winners
+            that still fit are kept, and the page shows which games need a new
+            pick.
+          </li>
+          <li>
+            Everything locks at the first Wild Card kickoff. After that you can
+            see everyone's bracket.
+          </li>
+          <li>
+            A correct winner is worth 1 point in the Wild Card round, 2 in the
+            Divisional round, 4 in the Conference Championships and 8 in the
+            Super Bowl.
+          </li>
+          <li>
+            Right team but a different opponent than you had: 1 point in the
+            Divisional round and 2 in the Conference Championships. The right
+            champion always scores the full 8.
+          </li>
+          <li>
+            The NFL reseeds after the Wild Card round: the 1 seed plays the
+            lowest seed left, so later matchups depend on who wins.
+          </li>
+        </ul>
+      </details>
+
       <details className="space-y-3 rounded-lg border border-border bg-surface p-4">
         <summary className="cursor-pointer text-lg font-bold text-fg">
           Standings

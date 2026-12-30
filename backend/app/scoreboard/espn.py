@@ -45,7 +45,13 @@ from typing import Any
 
 from app.models import GameStatus
 from app.scoreboard.port import ScoreboardFetchError
-from app.scoreboard.types import ScoreboardGame, ScoreboardOdds, ScoreboardTeam
+from app.scoreboard.types import (
+    PostseasonScoreboardGame,
+    ScoreboardGame,
+    ScoreboardOdds,
+    ScoreboardTeam,
+    TeamStanding,
+)
 
 # ---------------------------------------------------------------------------
 # Constants (mirror the gen script's site endpoint + UA + timeout conventions)
@@ -55,6 +61,17 @@ SITE_SCOREBOARD_URL = (
     "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
     "?dates={season}&seasontype=2&week={week}"
 )
+
+SITE_POSTSEASON_URL = (
+    "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+    "?dates={season}&seasontype=3&week={week}"
+)
+STANDINGS_URL = (
+    "https://site.api.espn.com/apis/v2/sports/football/nfl/standings"
+    "?level=3&season={season}&seasontype=2"
+)
+# Playoff round -> ESPN postseason week. Week 4 is the Pro Bowl.
+_ESPN_POSTSEASON_WEEK = {1: 1, 2: 2, 3: 3, 4: 5}
 
 # NO custom User-Agent — deliberately. ESPN's edge allowlists recognized
 # HTTP-client default UAs (``Python-urllib/3.x``, ``curl/8.x``, ``python-httpx/0.x``)
@@ -332,6 +349,68 @@ def normalize_scoreboard(payload: Any, season: int, week: int) -> list[Scoreboar
     return games
 
 
+def normalize_postseason(payload: Any, season: int, round_: int) -> list[PostseasonScoreboardGame]:
+    """Normalize one playoff round's scoreboard payload (pure, never raises)."""
+    events = payload.get("events") if isinstance(payload, dict) else None
+    games: list[PostseasonScoreboardGame] = []
+    for event in events if isinstance(events, list) else []:
+        game = normalize_event(event, season, round_)
+        if game is None:
+            continue
+        competitions = event.get("competitions")
+        first = competitions[0] if isinstance(competitions, list) and competitions else None
+        time_known = not (isinstance(first, dict) and first.get("timeValid") is False)
+        games.append(PostseasonScoreboardGame(round_, game, time_known))
+    return games
+
+
+def normalize_standings(payload: Any) -> list[TeamStanding]:
+    """Flatten the by-division standings payload; rows without a seed are skipped.
+
+    ``clincher``: ``e`` eliminated, ``z`` division, ``*`` division and top seed.
+    """
+    rows: list[TeamStanding] = []
+    stack: list[Any] = [payload]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        children = node.get("children")
+        stack.extend(children if isinstance(children, list) else [])
+        standings = node.get("standings")
+        entries = standings.get("entries") if isinstance(standings, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            team = entry.get("team")
+            team_id = team.get("id") if isinstance(team, dict) else None
+            raw = entry.get("stats")
+            stats = {
+                s.get("name"): s
+                for s in (raw if isinstance(raw, list) else [])
+                if isinstance(s, dict)
+            }
+            wins, losses, ties, seed = (
+                _to_int_or_none(stats.get(name, {}).get("value"))
+                for name in ("wins", "losses", "ties", "playoffSeed")
+            )
+            if team_id is None or wins is None or losses is None or seed is None:
+                continue
+            clincher = stats.get("clincher", {}).get("displayValue")
+            rows.append(
+                TeamStanding(
+                    espn_team_id=str(team_id),
+                    wins=wins,
+                    losses=losses,
+                    ties=ties or 0,
+                    seed=seed,
+                    eliminated=clincher == "e",
+                    clinched_division=clincher in ("z", "*"),
+                )
+            )
+    return rows
+
+
 # ---------------------------------------------------------------------------
 # The adapter (thin impure shell over the pure normalizer)
 # ---------------------------------------------------------------------------
@@ -353,3 +432,11 @@ class EspnScoreboardSource:
         url = SITE_SCOREBOARD_URL.format(season=season, week=week)
         payload = _http_get_json(url, timeout=self._timeout)
         return normalize_scoreboard(payload, season, week)
+
+    def fetch_postseason_round(self, season: int, round_: int) -> list[PostseasonScoreboardGame]:
+        url = SITE_POSTSEASON_URL.format(season=season, week=_ESPN_POSTSEASON_WEEK[round_])
+        return normalize_postseason(_http_get_json(url, timeout=self._timeout), season, round_)
+
+    def fetch_standings(self, season: int) -> list[TeamStanding]:
+        url = STANDINGS_URL.format(season=season)
+        return normalize_standings(_http_get_json(url, timeout=self._timeout))

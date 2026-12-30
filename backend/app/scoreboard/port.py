@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from app.scoreboard.types import ScoreboardGame
+from app.scoreboard.types import PostseasonScoreboardGame, ScoreboardGame, TeamStanding
 
 
 class ScoreboardFetchError(RuntimeError):
@@ -59,4 +59,17 @@ class ScoreboardSource(Protocol):
             for a week that genuinely has no games).
         :raises ScoreboardFetchError: if the underlying fetch fails.
         """
+        ...
+
+
+@runtime_checkable
+class PostseasonSource(Protocol):
+    """A source of playoff games and standings; same failure contract as above."""
+
+    def fetch_postseason_round(self, season: int, round_: int) -> list[PostseasonScoreboardGame]:
+        """Return the games of one playoff round (``1`` Wild Card .. ``4`` Super Bowl)."""
+        ...
+
+    def fetch_standings(self, season: int) -> list[TeamStanding]:
+        """Return every team's regular-season record and conference rank."""
         ...

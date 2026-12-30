@@ -42,11 +42,22 @@ from app.demo.anchor import (
     offset_from_anchor,
     store_demo_anchor,
 )
-from app.models import DemoState, Game, GameStatus, Pick, User, Week
+from app.models import (
+    DemoState,
+    Game,
+    GameStatus,
+    Pick,
+    PostseasonEntry,
+    PostseasonGame,
+    PostseasonStanding,
+    User,
+    Week,
+)
 from app.scoreboard.demo import Demo2025Source
 from app.seeds.bot_picks import seed_bot_picks
 from app.seeds.bots import BOT_ACCOUNTS, seed_bots
 from app.seeds.fixture_2025 import import_fixture_2025
+from app.seeds.postseason_demo import seed_postseason_demo
 from app.seeds.teams import seed_teams
 from app.services.refresh import refresh_games
 
@@ -138,7 +149,9 @@ def seed_demo(session: Session, *, now: datetime | None = None) -> dict:
         week.lines_frozen_notified = False
         week.lines_frozen = False
         session.add(week)
-    refresh_games(session, Demo2025Source(offset), now=now)
+    source = Demo2025Source(offset)
+    refresh_games(session, source, now=now)
+    seed_postseason_demo(session, source, now=now)
     session.commit()
 
     # (4) Persist the bots' wk1-13 picks directly.
@@ -163,11 +176,14 @@ def seed_demo(session: Session, *, now: datetime | None = None) -> dict:
 def purge_demo(session: Session) -> None:
     """Delete the whole demo footprint in FK-safe order (purgeable guard).
 
-    Order: Pick -> Game -> Week -> DemoState -> bot Users (by the ``bot_``
+    Order: Pick -> postseason tables -> Game -> Week -> DemoState -> bot Users (by the ``bot_``
     display_name set). Commits once. Leaves the DB free of demo rows so the demo
     can be cleanly removed before go-live.
     """
     session.exec(delete(Pick))
+    session.exec(delete(PostseasonEntry))
+    session.exec(delete(PostseasonGame))
+    session.exec(delete(PostseasonStanding))
     session.exec(delete(Game))
     session.exec(delete(Week))
     session.exec(delete(DemoState))
