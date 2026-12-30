@@ -40,6 +40,7 @@ weeks play out.
 - **Postseason bracket.** Predict the playoff seeds, then pick every winner through the
   Super Bowl. The bracket replaces the weekly picks in the playoffs, has its own
   leaderboard and locks at the first Wild Card kickoff.
+  The bot then posts an image of every bracket to Discord.
 - **Calendar, rules, profile.** A season calendar view, a rules page, and a profile
   page with self-serve password change.
 - **Admin tools.** Player management (deactivate / reactivate / grant-admin /

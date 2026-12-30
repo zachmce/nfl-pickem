@@ -19,6 +19,7 @@ import time
 from datetime import datetime
 
 from app.db import task_session
+from app.services import postseason
 from app.services.auth import (
     deactivate_user_by_discord_id,
     delete_user_by_id,
@@ -850,3 +851,24 @@ async def get_game_outlook_async(team_abbr: str, week: int | None = None) -> dic
             return get_game_outlook_inputs(session, season, target, team_abbr=team_abbr)
 
     return await asyncio.to_thread(_sync)
+
+
+async def get_unposted_brackets_async() -> postseason.UnpostedBrackets:
+    """Async wrapper: the locked postseason brackets not posted to Discord yet."""
+
+    def _sync() -> postseason.UnpostedBrackets:
+        with task_session() as session:
+            return postseason.unposted_brackets(session)
+
+    return await asyncio.to_thread(_sync)
+
+
+async def mark_brackets_posted_async(entry_ids: list[int]) -> None:
+    """Async wrapper: record that Discord accepted these brackets."""
+
+    def _sync() -> None:
+        with task_session() as session:
+            postseason.mark_brackets_posted(session, entry_ids)
+            session.commit()
+
+    await asyncio.to_thread(_sync)

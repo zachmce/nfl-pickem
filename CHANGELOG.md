@@ -9,14 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ⚠️ Upgrading (deploy stack)
 
-- **New migration (0018).** It only adds three empty tables. The worker fills them from
-  ESPN within two minutes of starting.
+- **New migrations (0018, 0019).** They only add three empty tables and one column. The
+  worker fills the tables from ESPN within two minutes of starting.
+- **The bot needs the Attach Files permission** in the chat channel for the bracket
+  images.
 
 ### Added
 
 - **Postseason bracket.** A Postseason page to predict the playoff seeds and pick every
   winner through the Super Bowl, with its own leaderboard. It replaces the weekly picks
   in the playoffs and locks at the first Wild Card kickoff.
+- **Bracket images in Discord (#452).** When brackets lock, the bot posts every player's
+  bracket to the chat channel, once. If it was offline it posts them when it is back.
+  Demo sites post none.
 - **Demo stages.** Admins of a demo site can jump the season to any point of the
   playoffs. Not available outside demo mode.
 

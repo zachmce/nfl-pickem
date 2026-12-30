@@ -58,7 +58,7 @@ from sqlalchemy.engine import make_url
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 # The single expected head after `alembic upgrade head`.
-EXPECTED_HEAD = "0018"
+EXPECTED_HEAD = "0019"
 
 # The exact picktype enum labels the schema must carry — exactly once, not
 # duplicated. Mirrors app.models.PickType (kept literal here so the test does NOT
@@ -204,10 +204,10 @@ class PgMigrationSmokeTest(unittest.TestCase):
         )
         return cur.fetchone()[0]
 
-    # --- Invariant A: single head 0018 ----------------------------------------
+    # --- Invariant A: single head 0019 ----------------------------------------
 
-    def test_invariant_a_single_head_0018(self) -> None:
-        """`alembic heads`/`current` reports exactly one head and it is 0018."""
+    def test_invariant_a_single_head_0019(self) -> None:
+        """`alembic heads`/`current` reports exactly one head and it is 0019."""
         heads = _alembic(["heads"], self.child_env)
         self.assertEqual(heads.returncode, 0, heads.stderr)
         head_lines = [ln for ln in heads.stdout.splitlines() if ln.strip()]
@@ -300,13 +300,13 @@ class PgMigrationSmokeTest(unittest.TestCase):
             labels = {row[0] for row in cur.fetchall()}
         self.assertEqual(labels, EXPECTED_PICKTYPE_LABELS)
 
-    # --- Scoped 0018 down/up round-trip ----------------------------------------
+    # --- Scoped 0019 down/up round-trip ----------------------------------------
 
-    def test_invariant_f_scoped_0018_round_trip(self) -> None:
-        """downgrade -1 (0018 -> 0017) then upgrade head both succeed.
+    def test_invariant_f_scoped_0019_round_trip(self) -> None:
+        """downgrade -1 (0019 -> 0018) then upgrade head both succeed.
 
-        Proves 0018's additive CREATE TABLEs (postseason_*) reverse cleanly —
-        downgrade drops the tables and lands on 0017. Scoped to the single 0018 step
+        Proves 0019's additive column (postseason_entry.posted_at) reverses cleanly —
+        downgrade drops the column and lands on 0018. Scoped to the single 0019 step
         ONLY — 0012's backfill is irreversible-by-design (see its docstring), so we
         do NOT downgrade further.
         """
@@ -314,7 +314,7 @@ class PgMigrationSmokeTest(unittest.TestCase):
         self.assertEqual(down.returncode, 0, f"downgrade -1 failed:\n{down.stderr}")
 
         current = _alembic(["current"], self.child_env)
-        self.assertIn("0017", current.stdout, current.stdout)
+        self.assertIn("0018", current.stdout, current.stdout)
 
         up = _alembic(["upgrade", "head"], self.child_env)
         self.assertEqual(up.returncode, 0, f"upgrade head failed:\n{up.stderr}")
