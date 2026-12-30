@@ -48,11 +48,10 @@ function readCookie(name: string): string | null {
 }
 
 /**
- * Fetch wrapper: always credentials:"include"; attaches X-CSRF-Token on unsafe
- * methods; throws ApiError (with status) on non-ok; returns parsed JSON on ok
- * (undefined for 204/empty bodies).
+ * Always credentials:"include"; attaches X-CSRF-Token on unsafe methods; throws
+ * ApiError (with status) on non-ok.
  */
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+async function request(path: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers(init?.headers);
 
@@ -84,6 +83,17 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(res.status, message);
   }
+  return res;
+}
+
+/** Fetch a file (an image, say) instead of JSON. */
+export async function apiBlob(path: string): Promise<Blob> {
+  return (await request(path)).blob();
+}
+
+/** Fetch parsed JSON (undefined for 204/empty bodies); errors as in `request`. */
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await request(path, init);
 
   if (res.status === 204 || res.headers.get("Content-Length") === "0") {
     return undefined as T;

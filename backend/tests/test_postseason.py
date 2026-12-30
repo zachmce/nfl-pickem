@@ -194,6 +194,32 @@ class PostseasonTests(unittest.TestCase):
         self.jump("wild_card")
         self.assertEqual(self.share().json()["error"]["reason"], "bracket_locked")
 
+    # --- the bracket image ----------------------------------------------------
+
+    def test_image_is_the_callers_own_bracket(self) -> None:
+        self.assertEqual(self.client.get("/api/postseason/entry/image").status_code, 401)
+        self.assertEqual(self.get("/entry/image").json()["error"]["reason"], "no_bracket")
+        self.put(seeds=self.seeds, picks={**self.picks(), "4": []})
+        self.assertEqual(self.get("/entry/image").json()["error"]["reason"], "bracket_incomplete")
+        self.put(seeds=self.seeds, picks=self.picks())
+        with patch("app.api.postseason.render_bracket", return_value=b"png") as render:
+            image = self.get("/entry/image")
+        self.assertEqual((image.status_code, image.content), (200, b"png"))
+        self.assertEqual(image.headers["content-type"], "image/png")
+        self.assertIn("attachment", image.headers["content-disposition"])
+        card = render.call_args.args[0]
+        self.assertEqual(card.display_name, "zoe")
+        self.assertEqual(card.games[-1].winner.abbreviation, "SEA")
+        # Downloading does not use up the post to Discord.
+        self.assertEqual(self.get().json()["my_share"], "available")
+        self.jump("wild_card")
+        self.assertEqual(self.get("/entry/image").content[:8], b"\x89PNG\r\n\x1a\n")
+
+    def test_incomplete_image_only_after_the_lock(self) -> None:
+        self.put(seeds=self.seeds, picks={**self.picks(), "4": []})
+        self.jump("wild_card")
+        self.assertEqual(self.get("/entry/image").status_code, 200)
+
     # --- the real field ----------------------------------------------------
 
     def test_field_set_uses_real_seeds_and_keeps_the_prediction(self) -> None:

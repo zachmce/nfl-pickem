@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   getLeaderboard: vi.fn(),
   savePostseason: vi.fn(),
   shareBracket: vi.fn(),
+  downloadBracket: vi.fn(),
 }));
 vi.mock("../lib/postseason", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/postseason")>()),
@@ -192,6 +193,35 @@ describe("PostseasonPage", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/already posted/);
   });
 
+  it("downloads the player's own bracket after saving the last change", async () => {
+    mocks.getPostseason.mockResolvedValue(
+      state({ my_seeds: SEEDS, my_picks: { ...FULL, 4: [] } }),
+    );
+    mocks.downloadBracket.mockResolvedValue(undefined);
+    render(<PostseasonPage />);
+    const button = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Download image",
+    });
+    expect(button.disabled).toBe(true);
+    const final = screen.getByRole("group", { name: /A1.*N1|N1.*A1/ });
+    const pick = within(final).getByRole("button", { name: /A1/ });
+    mocks.savePostseason.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(pick);
+    fireEvent.click(button);
+    await screen.findByText("Try again");
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(mocks.downloadBracket).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.downloadBracket).toHaveBeenCalledWith(2026));
+    expect(mocks.savePostseason).toHaveBeenCalledTimes(2);
+
+    mocks.downloadBracket.mockRejectedValueOnce(new ApiError(409, "Pick all 13 games first"));
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Pick all 13/);
+  });
+
   it("offers a retry when saving fails, and reloads when the server says locked", async () => {
     mocks.getPostseason.mockResolvedValue(state({ my_seeds: SEEDS }));
     mocks.savePostseason.mockRejectedValueOnce(new Error("offline"));
@@ -277,8 +307,11 @@ describe("PostseasonPage", () => {
     expect((await screen.findByText(/You picked A2/)).textContent).toContain("✓");
     expect(screen.getByText("worth 2")).toBeTruthy();
 
+    expect(screen.getByRole("button", { name: "Download image" })).toBeTruthy();
+
     fireEvent.click(screen.getByText("Everyone"));
     fireEvent.click(screen.getByText("Rival"));
+    expect(screen.queryByRole("button", { name: "Download image" })).toBeNull();
     expect(screen.getByText(/Rival picked A7/).textContent).toContain("✗");
   });
 });

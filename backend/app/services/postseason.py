@@ -426,7 +426,7 @@ def leaderboard(session: Session, state: PostseasonState) -> list[LeaderboardRow
 
 
 # ---------------------------------------------------------------------------
-# Discord: brackets to post
+# Bracket images: brackets to post to Discord or download
 # ---------------------------------------------------------------------------
 
 # Lets a save that was accepted just before the lock finish before anything is posted.
@@ -493,6 +493,24 @@ def _card(
             for g in games
         ),
     )
+
+
+def own_card(session: Session, user: User, *, now: datetime | None = None) -> BracketCard:
+    """The player's own bracket as it is now, for the image they can download.
+
+    It has to be complete while it can still be edited; after the lock it is final as is.
+    """
+    state = load_state(session, now=now)
+    if state is None or user.id is None:
+        raise NotFoundError("No season has been loaded yet", reason="no_season")
+    entry = get_entry(session, user_id=user.id, season=state.season)
+    picked = [] if entry is None else [g.winner is not None for g in entry_bracket(state, entry)]
+    if entry is None or not any(picked):
+        raise ConflictError("You have no bracket yet", reason="no_bracket")
+    if not state.locked and not all(picked):
+        raise ConflictError("Pick all 13 games first", reason="bracket_incomplete")
+    seeds = state.official_seeds or entry.seeds
+    return _card(state, entry, user, seeds, entry_bracket(state, entry))
 
 
 def unposted_shares(session: Session, *, now: datetime | None = None) -> tuple[BracketCard, ...]:

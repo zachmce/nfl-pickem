@@ -1,4 +1,4 @@
-"""Draw one player's bracket as a PNG for Discord (pure: data in, bytes out).
+"""Draw one player's bracket as a PNG for Discord or a download (pure: data in, bytes out).
 
 An SVG is built here and rendered by resvg. Square, because Discord crops several
 attachments in one message to a square grid. Teams are shown by name and color, so no

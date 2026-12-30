@@ -23,6 +23,7 @@ import type {
 import {
   buildBracket,
   CONFERENCES,
+  downloadBracket,
   EMPTY_PICKS,
   getLeaderboard,
   getPostseason,
@@ -44,6 +45,9 @@ import type { TeamMap } from "./postseason/shared";
 const SAVE_DELAY_MS = 500;
 const REFRESH_MS = 60_000;
 
+const BUTTON =
+  "rounded border border-border bg-surface px-3 py-2 text-sm font-medium text-fg-muted hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-50";
+
 type SaveState = "idle" | "saving" | "saved" | "error";
 const SAVE_TEXT: Record<SaveState, string> = {
   idle: "Changes save by themselves",
@@ -64,6 +68,54 @@ function lockText(data: Postseason): string {
         timeZone: "America/New_York",
       }).format(new Date(data.locks_at));
   return `Locks at the first Wild Card kickoff: ${when}`;
+}
+
+function DownloadButton({
+  season,
+  disabled = false,
+  ready,
+}: {
+  season: number;
+  disabled?: boolean;
+  /** Resolves to false when the bracket on screen could not be saved first. */
+  ready?: () => Promise<boolean>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function download() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (!ready || (await ready())) await downloadBracket(season);
+    } catch (e) {
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : "Couldn't download your bracket. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled || busy}
+        className={BUTTON}
+        onClick={() => void download()}
+      >
+        {busy ? "Preparing…" : "Download image"}
+      </button>
+      {error && (
+        <p role="alert" className="text-sm text-danger-fg">
+          {error}
+        </p>
+      )}
+    </>
+  );
 }
 
 function Editor({
@@ -132,6 +184,13 @@ function Editor({
     timer.current = setTimeout(flush, SAVE_DELAY_MS);
   }
 
+  /** The server uses what is saved, so the last change has to land first. */
+  async function saved(): Promise<boolean> {
+    flush();
+    await queue.current;
+    return !pending.current;
+  }
+
   async function postToDiscord() {
     if (
       !window.confirm(
@@ -141,10 +200,7 @@ function Editor({
       return;
     setShare("sending");
     setShareError(null);
-    // The server posts what is saved, so the last change has to land first.
-    flush();
-    await queue.current;
-    if (pending.current) {
+    if (!(await saved())) {
       setShare("available");
       return;
     }
@@ -163,8 +219,6 @@ function Editor({
 
   const games = buildBracket(seeds, picks);
   const picked = games.filter((g) => g.winner !== null).length;
-  const button =
-    "rounded border border-border bg-surface px-3 py-2 text-sm font-medium text-fg-muted hover:bg-surface-raised";
 
   return (
     <div className="space-y-6">
@@ -206,7 +260,7 @@ function Editor({
             <div className="flex gap-2">
               <button
                 type="button"
-                className={button}
+                className={BUTTON}
                 onClick={() => {
                   if (window.confirm("Replace your seeds with today's standings?"))
                     change(seedsFromStandings(data.teams), picks);
@@ -216,7 +270,7 @@ function Editor({
               </button>
               <button
                 type="button"
-                className={button}
+                className={BUTTON}
                 onClick={() => {
                   if (window.confirm("Clear your seeds and your whole bracket?"))
                     change(startingSeeds(data.teams), EMPTY_PICKS);
@@ -264,7 +318,7 @@ function Editor({
       />
 
       <section
-        aria-label="Post to Discord"
+        aria-label="Show off your bracket"
         className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4"
       >
         <p role="status" className="text-sm text-fg-muted">
@@ -273,19 +327,26 @@ function Editor({
             : share === "queued"
               ? "Your bracket is on its way to Discord. You can still change your picks here."
               : picked < 13
-                ? "Pick all 13 games to show off your bracket on Discord before it locks."
+                ? "Pick all 13 games to download your bracket or show it off on Discord before it locks."
                 : "Show off your bracket on Discord. You can do this once, and still change your picks afterwards."}
         </p>
-        {(share === "available" || share === "sending") && (
-          <button
-            type="button"
-            disabled={picked < 13 || share === "sending"}
-            className={`${button} disabled:cursor-not-allowed disabled:opacity-50`}
-            onClick={() => void postToDiscord()}
-          >
-            {share === "sending" ? "Posting…" : "Post to Discord"}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <DownloadButton
+            season={data.season}
+            disabled={picked < 13}
+            ready={saved}
+          />
+          {(share === "available" || share === "sending") && (
+            <button
+              type="button"
+              disabled={picked < 13 || share === "sending"}
+              className={BUTTON}
+              onClick={() => void postToDiscord()}
+            >
+              {share === "sending" ? "Posting…" : "Post to Discord"}
+            </button>
+          )}
+        </div>
         {shareError && (
           <p role="alert" className="w-full text-sm text-danger-fg">
             {shareError}
@@ -307,6 +368,7 @@ function PlayerBracket({
 }) {
   return (
     <div className="space-y-6">
+      {row.is_me && <DownloadButton season={data.season} />}
       <div className="grid grid-cols-2 gap-4 sm:max-w-md">
         {[
           ["Points", row.total],
