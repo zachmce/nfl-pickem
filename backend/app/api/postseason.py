@@ -8,10 +8,11 @@ bracket earlier by posting it to Discord.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlmodel import Session
 
 from app.api.deps import get_current_user
+from app.bot.bracket_image import render_bracket
 from app.db import commit_or_conflict, get_session
 from app.exceptions import NotFoundError
 from app.models import PostseasonEntry, User
@@ -131,6 +132,26 @@ def share(user: User = Depends(get_current_user), session: Session = Depends(get
     assert user.id is not None
     service.share_entry(session, user_id=user.id)
     commit_or_conflict(session, reason="concurrent_bracket_conflict")
+
+
+@router.get(
+    "/entry/image",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def image(
+    user: User = Depends(get_current_user), session: Session = Depends(get_session)
+) -> Response:
+    """The caller's own bracket as a PNG, the same image the bot posts."""
+    card = service.own_card(session, user)
+    return Response(
+        render_bracket(card),
+        media_type="image/png",
+        headers={
+            "Content-Disposition": f'attachment; filename="bracket-{card.season}.png"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.get("/leaderboard", response_model=PostseasonLeaderboard)

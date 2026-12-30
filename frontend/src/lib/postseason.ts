@@ -6,7 +6,7 @@
  * backend/app/services/postseason_bracket.py (the server prunes again on save and does
  * all scoring), so change both together.
  */
-import { api } from "./api";
+import { api, apiBlob } from "./api";
 import type { GameStatus } from "./calendar";
 
 export type Conference = "AFC" | "NFC";
@@ -118,6 +118,19 @@ export function savePostseason(
 /** Post the saved bracket to Discord. Works once, and only for a complete bracket. */
 export function shareBracket(): Promise<void> {
   return api<void>("/api/postseason/entry/share", { method: "POST" });
+}
+
+/** Save the player's own bracket as an image file. Never anyone else's. */
+export async function downloadBracket(season: number): Promise<void> {
+  const url = URL.createObjectURL(await apiBlob("/api/postseason/entry/image"));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `bracket-${season}.png`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Not right away: some browsers still read the file after the click.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function getLeaderboard(): Promise<Leaderboard> {

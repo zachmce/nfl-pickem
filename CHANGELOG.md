@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Post your bracket to Discord early.** Before the lock, a player with a complete
   bracket can have the bot post it once. It locks nothing: the picks can still change.
   Admins can reset a player's post on the Admin page.
+- **Download your bracket.** Players can save their own bracket as an image, before the
+  lock once it is complete and any time after it.
 - **Demo stages.** Admins of a demo site can jump the season to any point of the
   playoffs. Not available outside demo mode.
 

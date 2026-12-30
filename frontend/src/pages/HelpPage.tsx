@@ -318,6 +318,10 @@ export default function HelpPage() {
             commits you to nothing: you can still change your picks.
           </li>
           <li>
+            Once all your picks are in, you can download your own bracket as an
+            image, before and after the lock.
+          </li>
+          <li>
             Everything locks at the first Wild Card kickoff. After that you can
             see everyone's bracket.
           </li>
