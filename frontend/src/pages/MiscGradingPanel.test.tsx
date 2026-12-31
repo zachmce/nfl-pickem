@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 import * as admin from "../lib/admin";
 import { gameLabel, gradeCounts, type AdminMiscPickRow } from "../lib/admin";
+import * as miscRules from "../lib/miscRules";
 import MiscGradingPanel from "./MiscGradingPanel";
 
 function row(overrides: Partial<AdminMiscPickRow>): AdminMiscPickRow {
@@ -108,5 +109,40 @@ describe("MiscGradingPanel", () => {
     expect(screen.getAllByTestId("misc-grade-row")).toHaveLength(2);
     fireEvent.click(screen.getByLabelText("Hide graded"));
     expect(screen.getAllByTestId("misc-grade-row")).toHaveLength(1);
+  });
+
+  it("preselects what the check found, and only the admin saves it", async () => {
+    vi.spyOn(admin, "getWeekMiscPicks").mockResolvedValue({
+      season: 2026,
+      week: 6,
+      picks: [row({}), row({ user_id: 2 }), row({ user_id: 3 })],
+    });
+    const rule = { state: "ready", reading: "KC wins", confirmed: true, evidence: ["KC 24"] } as const;
+    vi.spyOn(miscRules, "getMiscRules").mockResolvedValue(
+      new Map([
+        [1, { ...rule, user_id: 1, verdict: "hit", evidence: ["KC 24"] }],
+        [2, { ...rule, user_id: 2, verdict: "miss", confirmed: false, evidence: [] }],
+        [3, { ...rule, user_id: 3, verdict: "manual", evidence: [] }],
+      ]),
+    );
+    const grade = vi.spyOn(admin, "gradeMisc");
+    render(<MiscGradingPanel />);
+    await screen.findByTestId("misc-grading-summary");
+    const points = () =>
+      screen.getAllByLabelText("Points").map((e) => (e as HTMLInputElement).value);
+    const pressed = (name: string) =>
+      screen.getAllByText(name).map((e) => e.getAttribute("aria-pressed"));
+    expect(points()).toEqual(["1", "0", "0"]);
+    expect(pressed("Correct")).toEqual(["true", "false", "false"]);
+    expect(pressed("Incorrect")).toEqual(["false", "true", "false"]);
+    const notes = screen.getAllByTestId("misc-rule").map((e) => e.textContent);
+    expect(notes[0]).toContain("confirmed by the player");
+    expect(notes[0]).toContain("KC 24");
+    expect(notes[1]).toContain("not confirmed");
+    expect(grade).not.toHaveBeenCalled();
+
+    // Overruling a hit must not leave its point behind.
+    fireEvent.click(screen.getAllByText("Incorrect")[0]);
+    expect(points()[0]).toBe("0");
   });
 });

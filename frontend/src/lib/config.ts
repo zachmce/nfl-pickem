@@ -4,6 +4,8 @@ import { api } from "./api";
 export interface AppConfig {
   is_demo: boolean;
   season: number;
+  /** The server turns misc picks into rules it can check (see miscRules.ts). */
+  misc_rules?: boolean;
 }
 
 /** Fetch the public app config (demo flag + season). */
