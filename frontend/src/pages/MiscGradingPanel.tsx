@@ -14,6 +14,7 @@ import {
   type AdminMiscPickRow,
   type AdminMiscPicks,
 } from "../lib/admin";
+import { getMiscRules, type AdminMiscRule } from "../lib/miscRules";
 
 const WEEKS = Array.from({ length: 18 }, (_, i) => i + 1);
 
@@ -30,21 +31,60 @@ function buttonClass(disabled: boolean): string {
   ].join(" ");
 }
 
+const VERDICT = {
+  hit: "Checked: it hit",
+  miss: "Checked: it missed",
+  manual: "Could not be checked, decide by hand",
+};
+
+/** How the pick was understood and what the numbers say. */
+function RuleNote({ rule }: { rule: AdminMiscRule }) {
+  return (
+    <div data-testid="misc-rule" className="space-y-0.5 text-xs text-fg-muted">
+      {rule.state === "working" && <p>Not read yet.</p>}
+      {rule.state === "manual" && <p>Decide by hand: {rule.reading}</p>}
+      {rule.state === "ready" && (
+        <p>
+          Read as: {rule.reading}{" "}
+          {rule.confirmed ? (
+            <span className="text-success-fg">(confirmed by the player)</span>
+          ) : (
+            <span className="text-warning-fg">(not confirmed by the player)</span>
+          )}
+        </p>
+      )}
+      {rule.verdict && (
+        <p>
+          <span className="font-medium text-fg">{VERDICT[rule.verdict]}</span>
+          {rule.evidence.length > 0 && `: ${rule.evidence.join(" · ")}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function MiscGradeRow({
   row,
+  rule,
   season,
   week,
   onGraded,
 }: {
   row: AdminMiscPickRow;
+  rule: AdminMiscRule | undefined;
   season: number;
   week: number;
   onGraded: (row: AdminMiscPickRow) => void;
 }) {
+  // An ungraded pick starts with what the check found; the admin still saves it.
+  const checked =
+    rule?.verdict === "hit" ? "WIN" : rule?.verdict === "miss" ? "LOSS" : null;
   const [result, setResult] = useState<"WIN" | "LOSS" | null>(
-    row.result === "PENDING" ? null : row.result,
+    row.result === "PENDING" ? checked : row.result,
   );
-  const [points, setPoints] = useState<string>(String(row.points));
+  const [points, setPoints] = useState<string>(
+    row.result === "PENDING" && checked === "WIN" ? "1" : String(row.points),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +106,12 @@ function MiscGradeRow({
     }
   };
 
+  // Next to a checked rule the usual points follow the choice; other points stay.
+  const choose = (value: "WIN" | "LOSS") => {
+    setResult(value);
+    if (rule && (points === "0" || points === "1")) setPoints(value === "WIN" ? "1" : "0");
+  };
+
   const choice = (value: "WIN" | "LOSS", label: string) => {
     const active = result === value;
     const on =
@@ -81,7 +127,7 @@ function MiscGradeRow({
         type="button"
         disabled={saving}
         aria-pressed={active}
-        onClick={() => setResult(value)}
+        onClick={() => choose(value)}
         className={[
           "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
           active ? on : off,
@@ -100,6 +146,7 @@ function MiscGradeRow({
         <span className="text-xs text-fg-muted">{gameLabel(row)}</span>
       </div>
       <p className="text-sm">{row.misc_text ?? <em className="text-fg-muted">No text</em>}</p>
+      {rule && <RuleNote rule={rule} />}
       <div className="flex flex-wrap items-center gap-2">
         {choice("WIN", "Correct")}
         {choice("LOSS", "Incorrect")}
@@ -141,11 +188,19 @@ export default function MiscGradingPanel() {
   const [season, setSeason] = useState<number>(new Date().getFullYear());
   const [week, setWeek] = useState<number>(1);
   const [data, setData] = useState<AdminMiscPicks | null>(null);
+  const [rules, setRules] = useState<Map<number, AdminMiscRule>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hideGraded, setHideGraded] = useState(false);
 
-  const apply = useCallback((res: AdminMiscPicks) => {
+  // The rows take their first choice from the rules, so both arrive together.
+  const load = useCallback(async (which?: { season: number; week: number }) => {
+    const res = await (which ? getWeekMiscPicks(which) : getWeekMiscPicks());
+    return { res, rules: await getMiscRules(res.season, res.week) };
+  }, []);
+
+  const apply = useCallback(({ res, rules }: Awaited<ReturnType<typeof load>>) => {
+    setRules(rules);
     setData(res);
     setSeason(res.season);
     setWeek(res.week);
@@ -153,7 +208,7 @@ export default function MiscGradingPanel() {
 
   useEffect(() => {
     let cancelled = false;
-    getWeekMiscPicks()
+    load()
       .then((res) => {
         if (!cancelled) apply(res);
       })
@@ -166,13 +221,14 @@ export default function MiscGradingPanel() {
     return () => {
       cancelled = true;
     };
-  }, [apply]);
+  }, [apply, load]);
 
   const onLoad = async () => {
     setLoading(true);
     setError(null);
     try {
-      apply(await getWeekMiscPicks({ season, week }));
+      setData(null); // fresh rows: they take their first choice when they appear
+      apply(await load({ season, week }));
     } catch (err: unknown) {
       setData(null);
       setError(messageFor(err));
@@ -268,6 +324,7 @@ export default function MiscGradingPanel() {
                 <MiscGradeRow
                   key={`${data.season}-${data.week}-${row.user_id}`}
                   row={row}
+                  rule={rules.get(row.user_id)}
                   season={data.season}
                   week={data.week}
                   onGraded={onGraded}

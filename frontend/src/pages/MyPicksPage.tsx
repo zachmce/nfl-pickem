@@ -29,6 +29,7 @@ import type { WindowState } from "../lib/currentWeek";
 import { formatLocalDateTime } from "../lib/datetime";
 import { ERROR_MY_PICKS, LOADING_MY_PICKS } from "../lib/strings";
 import { teamLogoUrl } from "../lib/teamLogos";
+import MiscReadingNote from "../components/MiscReadingNote";
 import { useMyPicks, type PicksBySlot } from "./useMyPicks";
 
 /**
@@ -243,6 +244,8 @@ export default function MyPicksPage() {
       <RosterTracker picks={picks} slate={slate} />
 
       <MiscPickCard
+        season={currentWeek.season}
+        week={currentWeek.week}
         slate={slate}
         picks={picks}
         editable={editable}
@@ -380,6 +383,8 @@ function SlotChip({
  * Correct/Incorrect state; read-only when the window isn't open.
  */
 function MiscPickCard({
+  season,
+  week,
   slate,
   picks,
   editable,
@@ -388,6 +393,8 @@ function MiscPickCard({
   onSelect,
   onClear,
 }: {
+  season: number;
+  week: number;
   slate: SlateGame[];
   picks: PicksBySlot;
   editable: boolean;
@@ -415,6 +422,16 @@ function MiscPickCard({
   const saveDisabled =
     !editable || trimmed.length === 0 || gameId === null || savingMisc;
 
+  // Only for the saved pick: the text being typed has no reading yet.
+  const reading = miscPick && !savingMisc && (
+    <MiscReadingNote
+      key={`${season}-${week}-${miscPick.game_id}-${miscPick.misc_text}`}
+      season={season}
+      week={week}
+      editable={editable}
+    />
+  );
+
   // Read-only (window not open): show the saved prediction + state with no inputs.
   if (!editable) {
     return (
@@ -424,6 +441,7 @@ function MiscPickCard({
           <div className="mt-2 space-y-1">
             <p className="text-sm text-fg">{miscPick.misc_text}</p>
             <MiscStateBadge pick={miscPick} />
+            {reading}
           </div>
         ) : (
           <p className="mt-2 text-sm text-fg-muted">
@@ -535,6 +553,7 @@ function MiscPickCard({
           </div>
 
           {miscError && <p className="mt-1 text-xs text-danger-fg">{miscError}</p>}
+          {reading}
         </div>
       )}
     </div>
